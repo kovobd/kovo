@@ -181,6 +181,15 @@ export const ClockIcon = createIcon(
   "ClockIcon"
 );
 
+/* Curved arrow back — returns & exchanges */
+export const ReturnIcon = createIcon(
+  <>
+    <path d="M4 9h11a5 5 0 0 1 0 10H8" />
+    <path d="M8 5 4 9l4 4" />
+  </>,
+  "ReturnIcon"
+);
+
 /* Treasure chest — for packages/orders */
 export const PackageIcon = createIcon(
   <>

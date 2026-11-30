@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ShoppingBagIcon, MenuIcon, XIcon, SearchIcon, ArrowRightIcon, HomeIcon, TruckIcon, InfoIcon, MailIcon, ShieldCheckIcon, StarIcon } from "@/components/ui/icons";
+import { ShoppingBagIcon, MenuIcon, XIcon, SearchIcon, ArrowRightIcon, HomeIcon, TruckIcon, PackageIcon, ReturnIcon, MailIcon, ShieldCheckIcon } from "@/components/ui/icons";
 import { useCartStore } from "@/data/cartStore";
 import { useAfterHydration } from "@/lib/hydration";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
@@ -18,8 +18,8 @@ const navLinks = [
   { label: "Home", to: "/" },
   { label: "Shop", to: "/shop" },
   { label: "Track Order", to: "/track-order" },
-  { label: "About", to: "/about" },
-  { label: "Reviews", to: "/reviews" },
+  { label: "Shipping", to: "/policies/shipping" },
+  { label: "Returns & Exchange", to: "/policies/returns" },
   { label: "Contact", to: "/contact" },
   { label: "Policies", to: "/policies" },
 ];
@@ -255,10 +255,10 @@ const Header = () => {
 
   const pageLinks = useMemo(() => [
     { label: "Home", to: "/", Icon: HomeIcon },
-    { label: "Track Order", to: "/track-order", Icon: TruckIcon },
-    { label: "About", to: "/about", Icon: InfoIcon },
+    { label: "Track Order", to: "/track-order", Icon: PackageIcon },
+    { label: "Shipping", to: "/policies/shipping", Icon: TruckIcon },
+    { label: "Returns & Exchange", to: "/policies/returns", Icon: ReturnIcon },
     { label: "Contact", to: "/contact", Icon: MailIcon },
-    { label: "Reviews", to: "/reviews", Icon: StarIcon },
     { label: "Policies", to: "/policies", Icon: ShieldCheckIcon },
   ], []);
 

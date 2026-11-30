@@ -12,15 +12,9 @@ const isExternal = (url: string) => /^https?:\/\//i.test(url);
 const SocialIcon = ({ link }: { link: { platform: string; url: string; icon_url?: string | null } }) => {
   const label = link.platform || "Social";
   const [imgError, setImgError] = useState(false);
-  const inner = link.icon_url && !imgError ? (
-    <span className="w-10 h-10 overflow-hidden border border-border bg-background grid place-items-center">
-      <img src={resolveImageSrc(link.icon_url, 400)} alt={label} className="w-full h-full object-cover" loading="lazy" onError={() => setImgError(true)} />
-    </span>
-  ) : (
-    <span className="w-10 h-10 border border-border bg-background grid place-items-center text-[10px] font-medium uppercase tracking-[0.18em] text-foreground">
-      {label.slice(0, 2)}
-    </span>
-  );
+  // Only the uploaded icon, as is: no frame, and nothing at all when there
+  // is no icon (or it fails to load).
+  if (!link.icon_url || imgError) return null;
   return (
     <a
       href={link.url || "#"}
@@ -29,7 +23,7 @@ const SocialIcon = ({ link }: { link: { platform: string; url: string; icon_url?
       aria-label={label}
       className="inline-block transition-transform duration-300 ease-out hover:-translate-y-0.5 active:scale-95"
     >
-      {inner}
+      <img src={resolveImageSrc(link.icon_url, 400)} alt={label} className="block w-10 h-10 object-contain" loading="lazy" onError={() => setImgError(true)} />
     </a>
   );
 };
@@ -98,7 +92,7 @@ const Footer = () => {
                {f.description && (
                  <p className="mt-4 text-[14px] leading-[1.65] text-muted-foreground max-w-sm">{f.description}</p>
                )}
-               {social.length > 0 && (
+               {social.some((s: any) => s?.icon_url) && (
                  <div className="mt-4 flex items-center gap-2.5 sm:gap-3">
                   {social.map((s: any, i: number) => <SocialIcon key={i} link={s} />)}
                 </div>
