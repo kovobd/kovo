@@ -29,3 +29,4 @@ scripts/.r2-migration-state.json
 
 # Server-side rendering bundle, built on every deploy (wrangler.toml [build])
 dist-ssr/
+supabase/.temp/
