@@ -72,7 +72,13 @@ const HomepageManager = ({ hideTitle: _hideTitle }: { hideTitle?: boolean }) => 
         await ensureCmsDefaults({ force: true });
         ({ data } = await supabase.from("homepage_sections").select("*").order("sort_order"));
       }
-      const list = (data ?? []) as unknown as Section[];
+      let list = (data ?? []) as unknown as Section[];
+      // The hero is driven by hero_settings, not a homepage_sections row; always
+      // show its card first so the slide editor is reachable.
+      if (!list.some((s) => s.id === "hero")) {
+        const { data: hs } = await supabase.from("hero_settings").select("enabled").eq("id", "default").maybeSingle();
+        list = [{ id: "hero", enabled: (hs as any)?.enabled !== false, content: {}, sort_order: -1 }, ...list];
+      }
       setSections(list);
       setBaseline(Object.fromEntries(list.map(s => [s.id, JSON.stringify(s.content)])));
       setLoading(false);
@@ -98,7 +104,9 @@ const HomepageManager = ({ hideTitle: _hideTitle }: { hideTitle?: boolean }) => 
 
   const toggleEnabled = async (section: Section, v: boolean) => {
     setSections(prev => prev.map(s => s.id === section.id ? { ...s, enabled: v } : s));
-    const { error } = await supabase.from("homepage_sections").update({ enabled: v } as any).eq("id", section.id);
+    const { error } = section.id === "hero"
+      ? await supabase.from("hero_settings").update({ enabled: v } as any).eq("id", "default")
+      : await supabase.from("homepage_sections").update({ enabled: v } as any).eq("id", section.id);
     if (error) {
       setSections(prev => prev.map(s => s.id === section.id ? { ...s, enabled: !v } : s));
       toast({ title: "Error", description: error.message, variant: "destructive" });

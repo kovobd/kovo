@@ -277,7 +277,7 @@ const Header = () => {
           <div className="hidden lg:grid grid-cols-[1fr_auto_1fr] items-center px-8 xl:px-12 h-20">
 
             <nav className="flex items-center gap-9">
-              {navLinks.slice(0, 5).map((link) => (
+              {navLinks.filter((l) => l.to !== "/track-order").slice(0, 5).map((link) => (
                 <Link
                   key={link.to}
                   to={link.to}
