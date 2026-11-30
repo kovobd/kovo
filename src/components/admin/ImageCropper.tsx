@@ -34,52 +34,28 @@ const HINT: Record<CropAspect, string> = {
   "1:1": "Output 1600 × 1600 · 1:1 (square)",
 };
 
-const MAX_OUTPUT_BYTES = 200 * 1024;
-
 const canvasToBlob = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> =>
   new Promise((res, rej) =>
     canvas.toBlob((b) => (b ? res(b) : rej(new Error("blob failed"))), "image/jpeg", quality),
   );
 
-// Deterministically produce a JPEG ≤ 200 KB by progressively dropping quality
-// and, if needed, dimensions. Same input always converges to the same output
-// so users never see intermittent "too large" failures after cropping.
+// The cropped area at the full output size, as a high-quality JPEG. No size
+// cap: the upload makes small AVIF/JPEG copies for the storefront anyway.
 const getCroppedBlob = async (src: string, area: Area, out: { w: number; h: number }): Promise<Blob> => {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.src = src;
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
-
-  const QUALITY_STEPS = [0.92, 0.85, 0.78, 0.7, 0.62, 0.55, 0.48, 0.4];
-  const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5];
-
-  let best: Blob | null = null;
-  for (const scale of SCALE_STEPS) {
-    const w = Math.max(320, Math.round(out.w * scale));
-    const h = Math.max(320, Math.round(out.h * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, w, h);
-    for (const q of QUALITY_STEPS) {
-      const blob = await canvasToBlob(canvas, q);
-      if (blob.size <= MAX_OUTPUT_BYTES) return blob;
-      // Track the smallest blob we've seen so far as a fallback.
-      if (!best || blob.size < best.size) best = blob;
-    }
-  }
-  // Hard guarantee: never return a blob larger than the limit. If even the
-  // most aggressive compression couldn't reach 200 KB (extremely rare), fail
-  // loudly so the caller surfaces a clear error.
-  if (best && best.size <= MAX_OUTPUT_BYTES) return best;
-  throw new Error(
-    `Image could not be compressed under 200 KB (smallest: ${
-      best ? Math.round(best.size / 1024) : "?"
-    } KB). Please use a smaller source image.`,
-  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(out.w));
+  canvas.height = Math.max(1, Math.round(out.h));
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#ffffff"; // JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, canvas.width, canvas.height);
+  return canvasToBlob(canvas, 0.92);
 };
 
 const ImageCropper = ({ open, imageSrc, aspect, onCancel, onCrop, outputMaxEdge }: Props) => {

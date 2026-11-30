@@ -26,7 +26,7 @@ export interface R2UploadOptions {
   /** Granular progress 0..1 (covers base64 read + network upload + server processing). */
   onProgress?: (pct: number) => void;
   /**
-   * Also store WebP copies at 400/800/1600 px and return an `r2:` ref, so the
+   * Also store AVIF and JPEG copies at 400/800/1600 px and return an `r2:` ref, so the
    * storefront serves a size that fits the screen. Use for storefront photos
    * (products, hero, categories…), not for files that must stay JPG/PNG.
    */
@@ -146,11 +146,12 @@ const postFunctionJson = async (path: string, payload: any, timeoutMs: number): 
 
 
 // ── Responsive copies, made in the admin's browser ─────────────────────────
-// Photos are stored as AVIF only, at 400/800/1600 px: no original and no
-// other format. The storefront picks the size that fits (CdnImage,
-// HeroSlider). Encoding happens here because the edge function's CPU limit is
-// far too small for it; browsers cannot encode AVIF natively, so a
-// WebAssembly encoder is loaded for it, only when an image is uploaded.
+// The storefront renders `r2:` refs at 400/800/1600 px as AVIF (about half the
+// size of WebP for the same look), with JPEG copies for older phones that
+// cannot show AVIF, and for link previews (CdnImage, HeroSlider). The
+// original upload is kept too. Encoding happens here because the edge function's
+// CPU limit is far too small for it. Browsers cannot encode AVIF natively, so
+// a WebAssembly encoder is loaded for it, only when an image is uploaded.
 const VARIANT_WIDTHS = [400, 800, 1600] as const;
 const RESIZABLE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 /** AVIF quality (0-100). 50 looks the same as WebP at 80 on product photos. */
@@ -173,6 +174,19 @@ function drawAt(bitmap: ImageBitmap, width: number): HTMLCanvasElement | null {
   return canvas;
 }
 
+async function encodeJpeg(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  // JPEG has no transparency: paint transparent areas white first.
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = "source-over";
+  }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+  return blob && blob.type === "image/jpeg" ? blob : null;
+}
+
 let avifEncoder: Promise<typeof import("@jsquash/avif/encode").default> | null = null;
 
 async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
@@ -192,8 +206,8 @@ async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 /**
- * AVIF copies at each storefront width, or null if this browser cannot make
- * them (the image is then stored as uploaded, as an `r2o:` ref).
+ * AVIF and JPEG copies at each storefront width, or null if this browser
+ * cannot make them (the image is then stored as uploaded, as an `r2o:` ref).
  */
 async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null> {
   if (!RESIZABLE_MIMES.has(mime) || typeof createImageBitmap !== "function") return null;
@@ -204,8 +218,11 @@ async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null>
       for (const w of VARIANT_WIDTHS) {
         const canvas = drawAt(bitmap, w);
         if (!canvas) return null;
+        // AVIF first (encoded from the untouched pixels), then the JPEG copy.
         const avif = await encodeAvif(canvas);
-        if (!avif) return null;
+        const jpeg = avif ? await encodeJpeg(canvas) : null;
+        if (!jpeg || !avif) return null;
+        out.push({ name: `${w}.jpg`, mime: "image/jpeg", data: await blobToBase64(jpeg) });
         out.push({ name: `${w}.avif`, mime: "image/avif", data: await blobToBase64(avif) });
       }
       return out;
@@ -234,11 +251,11 @@ export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<str
     else opts.onProgress(1);
   };
 
-  // With AVIF copies, only they are sent and stored (no original).
-  const variants = opts.responsive ? await makeVariants(blob, mime) : null;
-  const data = variants ? "" : await blobToBase64WithProgress(blob, (p) => report("read", p));
-  if (variants) report("read", 1);
-  const payload = variants ? { prefix: opts.prefix, mime, variants } : { prefix: opts.prefix, mime, data };
+  const [data, variants] = await Promise.all([
+    blobToBase64WithProgress(blob, (p) => report("read", p)),
+    opts.responsive ? makeVariants(blob, mime) : Promise.resolve(null),
+  ]);
+  const payload = variants ? { prefix: opts.prefix, mime, data, variants } : { prefix: opts.prefix, mime, data };
 
   // Kick off a processing easer that starts once upload bytes finish and runs
   // until the server responds (variant encoding + R2 uploads take real time).
@@ -326,8 +343,7 @@ export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<str
  */
 export async function loadR2ImageForCrop(ref: string): Promise<string> {
   if (!isR2Ref(ref)) throw new Error("Image is not a Cloudflare R2 reference");
-  // r2: images keep only AVIF copies: re-crop from the largest one.
-  const objectKey = ref.startsWith("r2o:") ? ref.slice(4) : `${ref.slice(3)}-1600.avif`;
+  const objectKey = ref.startsWith("r2o:") ? ref.slice(4) : `${ref.slice(3)}-original.jpg`;
   try {
     const direct = await fetch(`/__r2/${objectKey}`);
     const type = direct.headers.get("Content-Type") || "";

@@ -126,7 +126,13 @@ const SlideOverlay = memo(function SlideOverlay({ slide, priority, isMobile }: {
         {...(priority ? { fetchpriority: "high" as const } : { fetchpriority: "low" as const })}
       />
   );
-  const imgNode = img;
+  // Uploaded (r2:) images: AVIF first, the <img>'s JPEG on older phones.
+  const imgNode = attrs?.avifSrcSet ? (
+    <picture>
+      <source type="image/avif" srcSet={attrs.avifSrcSet} sizes={attrs.sizes} />
+      {img}
+    </picture>
+  ) : img;
 
   return (
     // Light placeholder, not black, behind a photo that is still loading.

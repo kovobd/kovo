@@ -16,8 +16,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const MAX_UPLOAD_BYTES = 200 * 1024;
-const MAX_UPLOAD_LABEL = "200 KB";
 const MIME_BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -37,10 +35,6 @@ const normalizeImageMime = (mime: string | undefined, ext: string) => {
   return normalized === "image/jpg" ? "image/jpeg" : normalized;
 };
 
-const formatUploadBytes = (bytes: number) =>
-  bytes >= 1024 * 1024
-    ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 interface ImageUploadProps {
   value: string[];
@@ -76,13 +70,6 @@ const ImageUpload = ({ value, onChange, multiple = true, label = "Images", hint,
 
   // All uploads MUST go through uploadToR2 — the single, enforced entry point.
   const uploadBlob = (blob: Blob, ext: string, onProgress?: (pct: number) => void): Promise<string> => {
-    if (blob.size > MAX_UPLOAD_BYTES) {
-      return Promise.reject(
-        new Error(
-          `Image is ${formatUploadBytes(blob.size)} — exceeds the ${MAX_UPLOAD_LABEL} maximum. Please compress the image before uploading.`,
-        ),
-      );
-    }
     return uploadToR2(blob, { prefix: "products", mime: normalizeImageMime(blob.type, ext), onProgress, responsive });
   };
 
@@ -106,17 +93,11 @@ const ImageUpload = ({ value, onChange, multiple = true, label = "Images", hint,
         rejected.push(`${file.name}: SVG cannot be cropped`);
         continue;
       }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        rejected.push(
-          `${file.name} is ${formatUploadBytes(file.size)} — exceeds the ${MAX_UPLOAD_LABEL} maximum. Please compress the image before uploading.`,
-        );
-        continue;
-      }
       accepted.push(file);
     }
     if (rejected.length > 0) {
       toast({
-        title: `Image exceeds ${MAX_UPLOAD_LABEL} limit`,
+        title: "Some files were not added",
         description: rejected.slice(0, 3).join("\n"),
         variant: "destructive",
       });
@@ -136,7 +117,7 @@ const ImageUpload = ({ value, onChange, multiple = true, label = "Images", hint,
     if (/unsupported_mime/i.test(msg))
       return "Unsupported image type. Use AVIF, WebP, JPG, PNG, or SVG.";
     if (/payload|too large|413/i.test(msg))
-      return `File too large. Compress the image to under ${MAX_UPLOAD_LABEL} before uploading.`;
+      return "File too large for the upload service. Try a smaller image.";
     return msg || `Upload failed (${code ?? "unknown"})`;
   };
 

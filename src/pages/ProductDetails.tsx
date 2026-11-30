@@ -86,6 +86,16 @@ const ProductDetails = () => {
         const attrs = cdnImageAttrs(src, getR2Base());
         const img = new Image();
         img.decoding = "async";
+        // Same <picture> choice the gallery makes (AVIF when supported), so
+        // the photo is not downloaded once per format.
+        if (attrs?.avifSrcSet) {
+          const picture = document.createElement("picture");
+          const source = document.createElement("source");
+          source.type = "image/avif";
+          source.sizes = PDP_MAIN_IMAGE_SIZES;
+          source.srcset = attrs.avifSrcSet;
+          picture.append(source, img);
+        }
         if (attrs?.srcSet) {
           img.sizes = PDP_MAIN_IMAGE_SIZES;
           img.srcset = attrs.srcSet;

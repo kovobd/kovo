@@ -5,7 +5,7 @@
  *   - Variant-backed images are stored as `r2:{baseKey}`
  *     (e.g. `r2:products/0d5b…`). The component resolves variants:
  *       {VITE_R2_PUBLIC_BASE_URL}/{baseKey}-{size}.{ext}
- *     where size ∈ {400, 800, 1600} and ext ∈ {avif, webp, jpg}.
+ *     where size ∈ {400, 800, 1600} and ext ∈ {avif, jpg} (older uploads may also have webp).
  *   - Migration-copied originals are stored as `r2o:{objectKey}`
  *     (e.g. `r2o:products/0d5b…`). These are served directly from R2.
  *   - Anything else (legacy supabase URLs, absolute http(s), data:, blob:)
@@ -58,8 +58,7 @@ export function setRuntimeR2Base(value: string | null | undefined): boolean {
 
 export const VARIANT_WIDTHS = [400, 800, 1600] as const;
 export type VariantWidth = (typeof VARIANT_WIDTHS)[number];
-/** `r2:` images are stored as AVIF only (src/lib/r2Upload.ts). */
-export type VariantFormat = "avif";
+export type VariantFormat = "avif" | "webp" | "jpg";
 
 export const R2_MARKER = "r2:";
 export const R2_ORIGINAL_MARKER = "r2o:";
@@ -88,12 +87,6 @@ export function r2Url(baseKey: string, width: VariantWidth, fmt: VariantFormat):
   return `${base}/${baseKey}-${width}.${fmt}`;
 }
 
-/** Largest stored copy of an `r2:` image (there is no original file). */
-export function r2Largest(baseKey: string): string {
-  return r2Url(baseKey, 1600, "avif");
-}
-
-/** @deprecated r2: images no longer keep an original; kept for old callers. */
 export function r2Original(baseKey: string): string {
   const base = getR2Base();
   if (!base) return "";
@@ -123,7 +116,9 @@ export function resolveImageSrc(src: string | null | undefined, fallbackWidth: V
   if (isR2Ref(src) && !getR2Base()) return "/placeholder.svg";
   if (isR2VariantRef(src)) {
     const key = getR2BaseKey(src);
-    return r2Url(key, fallbackWidth, "avif") || "/placeholder.svg";
+    // AVIF; a browser that cannot show it switches the <img> to the JPEG copy
+    // (src/lib/avifFallback.ts).
+    return r2Url(key, fallbackWidth, "avif") || r2Original(key) || "/placeholder.svg";
   }
   if (isR2OriginalRef(src)) {
     return r2Direct(getR2BaseKey(src)) || "/placeholder.svg";
@@ -136,9 +131,12 @@ export function resolveImageSrc(src: string | null | undefined, fallbackWidth: V
 export function nextImageFallback(currentSrc: string, originalRef: string | null | undefined): string | null {
   if (!originalRef) return null;
   if (isR2VariantRef(originalRef)) {
-    // AVIF copies are the only files: try the largest once, then give up.
-    const largest = r2Largest(getR2BaseKey(originalRef));
-    if (largest && currentSrc !== largest) return largest;
+    const key = getR2BaseKey(originalRef);
+    const original = r2Original(key);
+    const direct = r2Direct(key);
+    // Try progressively: current -> -original.jpg -> direct base key -> placeholder
+    if (!currentSrc.endsWith("-original.jpg") && original) return original;
+    if (currentSrc !== direct && direct) return direct;
   }
   return "/placeholder.svg";
 }

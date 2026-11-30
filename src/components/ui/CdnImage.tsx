@@ -11,7 +11,9 @@ import {
   resizedSrcSet,
   resizedUrl,
   r2Direct,
+  r2Original,
   r2Url,
+  VARIANT_WIDTHS,
 } from "@/lib/cdnImage";
 
 const PLACEHOLDER_SRC = "/placeholder.svg";
@@ -40,8 +42,8 @@ const assignRef = (ref: React.ForwardedRef<HTMLImageElement>, node: HTMLImageEle
 };
 
 /**
- * CDN-aware image: an `r2:` variant set is served as AVIF at the size that
- * fits (it is the only stored format); other URLs as a plain <img>. For legacy URLs it renders a plain <img> with
+ * CDN-aware <picture> for an `r2:` variant set: AVIF (modern browsers), then
+ * JPEG (older phones), then the original upload if a file is missing. For legacy URLs it renders a plain <img> with
  * lazy + async defaults so it is always safe to use as a drop-in.
  */
 const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
@@ -73,14 +75,28 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
 
   const handleError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget;
-    // An `r2:` image's AVIF copies are its only files: if one is missing,
-    // show the placeholder (once; no retry loop).
+    // Fallback chain for r2:variant refs whose variant files may be missing:
+    // original upload, then the bare key, then the placeholder. Each step is
+    // tried once (it used to bounce between the first two forever when both
+    // were missing, a request every few milliseconds).
+    const step = Number(img.dataset.fallbackStep || 0);
+    img.dataset.fallbackStep = String(step + 1);
+    if (src && isR2VariantRef(src)) {
+      // The <picture> sources win over img.src: empty them to fall back
+      // (not removed: React still owns them and refills them on a new src).
+      img.parentElement?.querySelectorAll("source").forEach((s) => { s.srcset = ""; });
+      const key = getR2BaseKey(src);
+      const original = r2Original(key);
+      const direct = r2Direct(key);
+      if (step === 0 && original) { img.srcset = ""; img.src = original; return; }
+      if (step <= 1 && direct) { img.dataset.fallbackStep = "2"; img.srcset = ""; img.src = direct; return; }
+    }
     if (!img.src.endsWith(PLACEHOLDER_SRC)) {
       img.srcset = "";
       img.src = PLACEHOLDER_SRC;
     }
     onError?.(event);
-  }, [onError]);
+  }, [onError, src]);
 
   const preloadHref = (() => {
     if (!priority || !preload || !isR2VariantRef(src ?? null)) return null;
@@ -99,6 +115,7 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
     link.rel = "preload";
     link.as = "image";
     link.href = preloadHref;
+    // Browsers without AVIF skip a preload of this type (and use the JPEG).
     link.type = "image/avif";
     link.imageSrcset = buildSrcSet(getR2BaseKey(src!), "avif");
     link.imageSizes = sizes;
@@ -168,25 +185,29 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
   }
 
   const key = getR2BaseKey(src!);
+  const fallback = r2Url(key, 800, "jpg") || r2Original(key);
+
   return (
-    <img
-      ref={setImgRef}
-      // sizes and srcSet before src (see above).
-      sizes={sizes}
-      srcSet={buildSrcSet(key, "avif")}
-      src={r2Url(key, 800, "avif")}
-      alt={alt}
-      loading={loading}
-      decoding={decoding}
-      // @ts-expect-error fetchpriority is valid HTML attr
-      fetchpriority={fetchPriority}
-      className={className}
-      width={width}
-      height={height}
-      onLoad={handleLoad}
-      onError={handleError}
-      {...rest}
-    />
+    <picture>
+      <source type="image/avif" srcSet={buildSrcSet(key, "avif")} sizes={sizes} />
+      <img
+        ref={setImgRef}
+        sizes={sizes}
+        srcSet={VARIANT_WIDTHS.map((w) => `${r2Url(key, w, "jpg")} ${w}w`).join(", ")}
+        src={fallback}
+        alt={alt}
+        loading={loading}
+        decoding={decoding}
+        // @ts-expect-error fetchpriority is valid HTML attr
+        fetchpriority={fetchPriority}
+        className={className}
+        width={width}
+        height={height}
+        onLoad={handleLoad}
+        onError={handleError}
+        {...rest}
+      />
+    </picture>
   );
 });
 

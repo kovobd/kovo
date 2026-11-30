@@ -89,17 +89,20 @@ interface ParallaxImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   scale?: number;
 }
 export const ParallaxImage: React.FC<ParallaxImageProps> = ({ className, style, src, speed: _s, scale: _sc, ...rest }) => {
-  const resolved = typeof src === "string" ? resolveImageSrc(src, 800) : src;
+  const resolved = typeof src === "string" ? (isR2VariantRef(src) ? resolveImageSrc(src, 800).replace(/\.avif$/, ".jpg") : resolveImageSrc(src, 800)) : src;
   const r2Variants = typeof src === "string" && isR2VariantRef(src);
   const responsive = r2Variants || (typeof src === "string" && isResizableUrl(src));
   const srcSet = !responsive
     ? undefined
     : r2Variants
-      ? buildSrcSet(getR2BaseKey(src as string), "avif")
+      ? buildSrcSet(getR2BaseKey(src as string), "jpg")
       : resizedSrcSet(src as string, [480, 800, 1200, 1600]);
   const sizes = responsive ? "(min-width: 1024px) 50vw, 100vw" : undefined;
   return (
     <div className="absolute inset-0 overflow-hidden">
+      {/* Uploaded (r2:) images: AVIF first, the <img>'s JPEG on older phones. */}
+      <picture>
+      {r2Variants && <source type="image/avif" srcSet={buildSrcSet(getR2BaseKey(src as string), "avif")} sizes={sizes} />}
       <img
         sizes={sizes}
         srcSet={srcSet}
@@ -108,6 +111,7 @@ export const ParallaxImage: React.FC<ParallaxImageProps> = ({ className, style, 
         className={cn("absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out hover:scale-[1.03]", className)}
         {...(rest as any)}
       />
+      </picture>
     </div>
   );
 };

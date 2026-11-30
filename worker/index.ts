@@ -302,7 +302,12 @@ function heroPreloads(homeJson: string, layoutJson: string | null): string {
     // that one (Chrome was fetching both when using <link media=…>).
     const pick = (isMobile: boolean) => {
       const a = heroImageAttrs(slides[0], isMobile, r2Base);
-      return a ? { href: a.src, srcset: a.srcSet || "", sizes: a.sizes } : null;
+      if (!a) return null;
+      // Uploaded images: preload the AVIF copy (typed, so a browser without
+      // AVIF skips it and loads the <img>'s JPEG as usual).
+      return a.avifSrcSet
+        ? { href: a.src.replace(/\.jpg$/, ".avif"), srcset: a.avifSrcSet, sizes: a.sizes, type: "image/avif" }
+        : { href: a.src, srcset: a.srcSet || "", sizes: a.sizes };
     };
     const options = { q: HERO_MOBILE_QUERY, m: pick(true), d: pick(false) };
     if (!options.m && !options.d) return "";
@@ -310,7 +315,7 @@ function heroPreloads(homeJson: string, layoutJson: string | null): string {
     return (
       `<script>(function(o){try{var a=matchMedia(o.q).matches?o.m:o.d;if(!a)return;` +
       `var l=document.createElement("link");l.rel="preload";l.as="image";l.href=a.href;` +
-      `if(a.srcset){l.imageSrcset=a.srcset;l.imageSizes=a.sizes;}l.fetchPriority="high";` +
+      `if(a.srcset){l.imageSrcset=a.srcset;l.imageSizes=a.sizes;}if(a.type)l.type=a.type;l.fetchPriority="high";` +
       `document.head.appendChild(l);}catch(e){}})(${json})</script>`
     );
   } catch {
@@ -331,9 +336,13 @@ function productPreload(productJson: string, layoutJson: string | null): string 
     const a = cdnImageAttrs(first, r2Base);
     if (!a) return "";
     const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    // Uploaded images: preload the AVIF copy, typed so a browser without AVIF skips it.
+    const href = a.avifSrcSet ? a.src.replace(/\.jpg$/, ".avif") : a.src;
+    const srcset = a.avifSrcSet || a.srcSet;
     return (
-      `<link rel="preload" as="image" fetchpriority="high" href="${esc(a.src)}"` +
-      (a.srcSet ? ` imagesrcset="${esc(a.srcSet)}" imagesizes="${esc(PDP_MAIN_IMAGE_SIZES)}"` : "") +
+      `<link rel="preload" as="image" fetchpriority="high" href="${esc(href)}"` +
+      (a.avifSrcSet ? ` type="image/avif"` : "") +
+      (srcset ? ` imagesrcset="${esc(srcset)}" imagesizes="${esc(PDP_MAIN_IMAGE_SIZES)}"` : "") +
       `>`
     );
   } catch {

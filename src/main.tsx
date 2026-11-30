@@ -1,4 +1,5 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
+import { installAvifFallback } from "@/lib/avifFallback";
 import { isModuleLoadError, reloadForNewVersion } from "@/lib/newVersionReload";
 import App, { preloadSsrPage } from "./App.tsx";
 import "./index.css";
@@ -19,6 +20,8 @@ ensureR2Preconnect();
 // to signed-in users.
 
 
+
+installAvifFallback();
 
 window.addEventListener(
   "error",
