@@ -20,8 +20,8 @@ export interface PageMeta {
 }
 
 export const HOME_META: PageMeta = {
-  title: "Kovo | Bags & Accessories in Bangladesh",
-  description: "Kovo — bags and accessories, delivered across Bangladesh with cash on delivery.",
+  title: "Kovo | Beyond the ordinary",
+  description: "Kovo — beyond the ordinary. Bags and accessories delivered across Bangladesh, with cash on delivery.",
   canonicalPath: "/",
   type: "website",
 };

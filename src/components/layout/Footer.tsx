@@ -65,6 +65,7 @@ const Footer = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const f = footer || ({} as any);
+  const hasQuickLinks = (f.quick_links || []).length > 0;
   const brandName = f.store_name || "Kovo";
   const year = new Date().getFullYear();
   const copyright = (f.copyright_text || `© {year} ${brandName}. All rights reserved.`).replace("{year}", String(year));
@@ -104,15 +105,23 @@ const Footer = () => {
               )}
             </div>
 
-            {/* Quick links */}
-            <div className="md:col-span-2 lg:col-span-2">
-              <FooterColumn title="Explore" links={f.quick_links || []} />
-            </div>
-
-            {/* Customer care */}
-            <div className="md:col-span-3 lg:col-span-2">
-              <FooterColumn title="Support" links={f.customer_care_links || []} />
-            </div>
+            {/* Quick links + customer care. With no quick links, Support takes
+                both columns and sits centred between the brand and contact
+                columns instead of leaving an empty column beside it. */}
+            {hasQuickLinks ? (
+              <>
+                <div className="md:col-span-2 lg:col-span-2">
+                  <FooterColumn title="Explore" links={f.quick_links || []} />
+                </div>
+                <div className="md:col-span-3 lg:col-span-2">
+                  <FooterColumn title="Support" links={f.customer_care_links || []} />
+                </div>
+              </>
+            ) : (
+              <div className="col-span-2 md:col-span-5 lg:col-span-4 md:flex md:justify-center">
+                <FooterColumn title="Support" links={f.customer_care_links || []} />
+              </div>
+            )}
 
             {/* Stay in touch + newsletter */}
             <div className="col-span-2 md:col-span-3 lg:col-span-4">

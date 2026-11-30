@@ -170,7 +170,7 @@ const Index = () => {
   return (
     <div style={{ minHeight: '100vh' }} className="contain-content">
       {/* Visually hidden H1 for SEO/A11y — describes the site without altering the hero design */}
-      <h1 className="sr-only">Kovo — Bags and Accessories in Bangladesh</h1>
+      <h1 className="sr-only">Kovo — Beyond the ordinary. Bags and accessories in Bangladesh</h1>
       {heroEnabled && (
         <div className="relative" data-gv-hero>
           <HeroSlider
