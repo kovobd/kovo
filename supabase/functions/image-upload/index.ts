@@ -2,10 +2,10 @@
 //
 // Admin-only image uploader. Stores the bytes in Cloudflare R2 via the S3 API.
 //
-// - With `variants` (WebP at 400/800/1600 px, encoded in the admin's browser
-//   by src/lib/r2Upload.ts): stores `{base}-original.jpg` plus
-//   `{base}-{w}.webp` and returns `r2:{base}`, so the storefront downloads
-//   a size that fits the screen.
+// - With `variants` (AVIF and WebP at 400/800/1600 px, encoded in the admin's
+//   browser by src/lib/r2Upload.ts): stores `{base}-original.jpg` plus
+//   `{base}-{w}.avif` and `{base}-{w}.webp` and returns `r2:{base}`, so the
+//   storefront downloads a size that fits the screen, as AVIF where supported.
 // - Otherwise (SVG, GIF, video, or a browser that cannot encode WebP):
 //   stores the original and returns `r2o:{objectKey}`.
 //
@@ -50,7 +50,9 @@ const SUPPORTED_MIMES = new Set([
 ]);
 
 const RASTER_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
-const VARIANT_NAMES = new Set(["400.webp", "800.webp", "1600.webp"]);
+// AVIF (served first) and WebP (fallback) at each storefront width.
+const VARIANT_NAMES = new Set(["400.webp", "800.webp", "1600.webp", "400.avif", "800.avif", "1600.avif"]);
+const VARIANT_MIME: Record<string, string> = { webp: "image/webp", avif: "image/avif" };
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64.includes(",") ? b64.split(",")[1] : b64);
@@ -322,14 +324,14 @@ Deno.serve(async (req) => {
     type Variant = { name: string; mime: string; data: string };
     const variants: Partial<Variant>[] = Array.isArray(body?.variants) ? body.variants : [];
     const validVariants = variants.filter((v): v is Variant =>
-      VARIANT_NAMES.has(String(v?.name)) && v?.mime === "image/webp" && typeof v?.data === "string" && v.data.length > 0
+      VARIANT_NAMES.has(String(v?.name)) && v?.mime === VARIANT_MIME[String(v?.name).split(".").pop() ?? ""] && typeof v?.data === "string" && v.data.length > 0
     );
     const variantNames = new Set(validVariants.map((v) => v.name));
     if (RASTER_MIMES.has(mime) && validVariants.length === VARIANT_NAMES.size && variantNames.size === VARIANT_NAMES.size) {
       const baseKey = `${prefix}/${crypto.randomUUID()}`;
       await Promise.all([
         putR2(`${baseKey}-original.jpg`, bytes, mime),
-        ...validVariants.map((v) => putR2(`${baseKey}-${v.name}`, base64ToBytes(v.data), "image/webp")),
+        ...validVariants.map((v) => putR2(`${baseKey}-${v.name}`, base64ToBytes(v.data), v.mime)),
       ]);
       return new Response(
         JSON.stringify({ baseKey, ref: `r2:${baseKey}` }),

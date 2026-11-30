@@ -107,7 +107,7 @@ const SlideOverlay = memo(function SlideOverlay({ slide, priority, isMobile }: {
 
   // Same attributes the Worker uses to preload the first slide from the HTML.
   const attrs = heroImageAttrs(slide, isMobile, getR2Base());
-  const imgNode = (
+  const img = (
       <img
         // sizes/srcSet before src so the browser never fetches src first.
         sizes={attrs?.srcSet ? attrs.sizes : undefined}
@@ -126,6 +126,13 @@ const SlideOverlay = memo(function SlideOverlay({ slide, priority, isMobile }: {
         {...(priority ? { fetchpriority: "high" as const } : { fetchpriority: "low" as const })}
       />
   );
+  // Uploaded (r2:) images: AVIF first, the <img>'s WebP otherwise.
+  const imgNode = attrs?.avifSrcSet ? (
+    <picture>
+      <source type="image/avif" srcSet={attrs.avifSrcSet} sizes={attrs.sizes} />
+      {img}
+    </picture>
+  ) : img;
 
   return (
     // Light placeholder, not black, behind a photo that is still loading.

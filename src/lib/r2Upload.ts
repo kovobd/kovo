@@ -146,13 +146,21 @@ const postFunctionJson = async (path: string, payload: any, timeoutMs: number): 
 
 
 // ── Responsive copies, made in the admin's browser ─────────────────────────
-// The storefront renders `r2:` refs as WebP at 400/800/1600 px (CdnImage), so
-// a phone downloads a few dozen KB instead of the full original. Encoding
-// happens here because the edge function's CPU limit is too small for it.
+// The storefront renders `r2:` refs at 400/800/1600 px as AVIF (about a third
+// smaller than WebP for the same look), with WebP for browsers without AVIF
+// (CdnImage, HeroSlider). Encoding happens here because the edge function's
+// CPU limit is far too small for it. Browsers cannot encode AVIF natively, so
+// a WebAssembly encoder is loaded for it, only when an image is uploaded.
 const VARIANT_WIDTHS = [400, 800, 1600] as const;
 const RESIZABLE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+/** AVIF quality (0-100). 50 looks the same as WebP at 80 on product photos. */
+const AVIF_QUALITY = 50;
+/** AVIF encoder effort (0 = smallest file, slowest; 10 = fastest). */
+const AVIF_SPEED = 6;
 
-async function encodeWebp(bitmap: ImageBitmap, width: number): Promise<Blob | null> {
+type Variant = { name: string; mime: string; data: string };
+
+function drawAt(bitmap: ImageBitmap, width: number): HTMLCanvasElement | null {
   const w = Math.min(width, bitmap.width);
   const h = Math.max(1, Math.round((bitmap.height / bitmap.width) * w));
   const canvas = document.createElement("canvas");
@@ -162,22 +170,50 @@ async function encodeWebp(bitmap: ImageBitmap, width: number): Promise<Blob | nu
   if (!ctx) return null;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(bitmap, 0, 0, w, h);
+  return canvas;
+}
+
+async function encodeWebp(canvas: HTMLCanvasElement): Promise<Blob | null> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.8));
   // Browsers without a WebP encoder silently return PNG: treat as unsupported.
   return blob && blob.type === "image/webp" ? blob : null;
 }
 
-/** WebP copies at each storefront width, or null if this browser cannot make them. */
-async function makeVariants(blob: Blob, mime: string): Promise<{ name: string; mime: string; data: string }[] | null> {
+let avifEncoder: Promise<typeof import("@jsquash/avif/encode").default> | null = null;
+
+async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  try {
+    avifEncoder ??= import("@jsquash/avif/encode").then((m) => m.default);
+    const encode = await avifEncoder;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const out = await encode(pixels, { quality: AVIF_QUALITY, speed: AVIF_SPEED });
+    return out && out.byteLength ? new Blob([out], { type: "image/avif" }) : null;
+  } catch (err) {
+    avifEncoder = null;
+    console.warn("[upload] AVIF encoding failed", err);
+    return null;
+  }
+}
+
+/**
+ * AVIF and WebP copies at each storefront width, or null if this browser
+ * cannot make them (the image is then stored as uploaded, as an `r2o:` ref).
+ */
+async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null> {
   if (!RESIZABLE_MIMES.has(mime) || typeof createImageBitmap !== "function") return null;
   try {
     const bitmap = await createImageBitmap(blob);
     try {
-      const out: { name: string; mime: string; data: string }[] = [];
+      const out: Variant[] = [];
       for (const w of VARIANT_WIDTHS) {
-        const webp = await encodeWebp(bitmap, w);
-        if (!webp) return null;
+        const canvas = drawAt(bitmap, w);
+        if (!canvas) return null;
+        const [webp, avif] = [await encodeWebp(canvas), await encodeAvif(canvas)];
+        if (!webp || !avif) return null;
         out.push({ name: `${w}.webp`, mime: "image/webp", data: await blobToBase64(webp) });
+        out.push({ name: `${w}.avif`, mime: "image/avif", data: await blobToBase64(avif) });
       }
       return out;
     } finally {
@@ -218,7 +254,7 @@ export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<str
   const startProcessing = () => {
     if (processingTimer != null) return;
     processingStart = Date.now();
-    // Estimate ~4s for a typical multi-variant encode; scale a bit with file size.
+    // Estimate ~4s for storing the copies; scale a bit with file size.
     const estimatedMs = Math.max(3000, Math.min(20000, 3000 + Math.round(blob.size / 200_000) * 400));
     processingTimer = window.setInterval(() => {
       const elapsed = Date.now() - processingStart;

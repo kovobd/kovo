@@ -19,7 +19,12 @@ export default defineConfig(({ isSsrBuild }) => ({
   },
   optimizeDeps: {
     include: ["react", "react-dom", "react/jsx-runtime", "react-router-dom", "@tanstack/react-query"],
+    // The AVIF encoder (admin uploads) loads its WebAssembly file by URL.
+    exclude: ["@jsquash/avif"],
   },
+  // Web workers as ES modules (the AVIF encoder ships an optional threaded
+  // worker; the default classic format cannot be code-split).
+  worker: { format: "es" },
   // Server-side rendering bundle for the Cloudflare Worker (`npm run build:ssr`,
   // entry src/entry-server.tsx): every dependency bundled in, resolved the
   // way a Worker loads them, as one file with lazy imports inlined.

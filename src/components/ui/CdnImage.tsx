@@ -25,7 +25,7 @@ export interface CdnImageProps
   alt: string;
   /** Treat as LCP candidate: eager loading, high fetchpriority, optional preload. */
   priority?: boolean;
-  /** Render `<link rel="preload">` for the WebP 800 variant when priority. */
+  /** Render `<link rel="preload">` for the AVIF variants when priority. */
   preload?: boolean;
   /** Hint for the browser's responsive image selector. Defaults to "100vw". */
   sizes?: string;
@@ -42,8 +42,8 @@ const assignRef = (ref: React.ForwardedRef<HTMLImageElement>, node: HTMLImageEle
 };
 
 /**
- * CDN-aware <picture> with WebP → JPG fallback when the src is a
- * migrated R2 base key. For legacy URLs it renders a plain <img> with
+ * CDN-aware <picture> for an `r2:` variant set: AVIF, then WebP, then the
+ * original JPG if a file is missing. For legacy URLs it renders a plain <img> with
  * lazy + async defaults so it is always safe to use as a drop-in.
  */
 const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
@@ -75,16 +75,23 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
 
   const handleError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget;
-    // Fallback chain for r2:variant refs whose variant files may be missing
-    // (e.g. fresh remix with empty bucket, or legacy variants never generated).
+    // Fallback chain for r2:variant refs whose variant files may be missing:
+    // original upload, then the bare key, then the placeholder. Each step is
+    // tried once (it used to bounce between the first two forever when both
+    // were missing, a request every few milliseconds).
+    const step = Number(img.dataset.fallbackStep || 0);
+    img.dataset.fallbackStep = String(step + 1);
     if (src && isR2VariantRef(src)) {
+      // The <picture> sources win over img.src: empty them to fall back
+      // (not removed: React still owns them and refills them on a new src).
+      img.parentElement?.querySelectorAll("source").forEach((s) => { s.srcset = ""; });
       const key = getR2BaseKey(src);
       const original = r2Original(key);
       const direct = r2Direct(key);
-      if (original && !img.src.endsWith("-original.jpg")) { img.srcset = ""; img.src = original; return; }
-      if (direct && img.src !== direct) { img.srcset = ""; img.src = direct; return; }
+      if (step === 0 && original) { img.srcset = ""; img.src = original; return; }
+      if (step <= 1 && direct) { img.dataset.fallbackStep = "2"; img.srcset = ""; img.src = direct; return; }
     }
-    if (img.src !== window.location.origin + PLACEHOLDER_SRC && !img.src.endsWith(PLACEHOLDER_SRC)) {
+    if (!img.src.endsWith(PLACEHOLDER_SRC)) {
       img.srcset = "";
       img.src = PLACEHOLDER_SRC;
     }
@@ -93,7 +100,7 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
 
   const preloadHref = (() => {
     if (!priority || !preload || !isR2VariantRef(src ?? null)) return null;
-    return r2Url(getR2BaseKey(src!), 800, "webp");
+    return r2Url(getR2BaseKey(src!), 800, "avif");
   })();
 
   useEffect(() => {
@@ -108,8 +115,9 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
     link.rel = "preload";
     link.as = "image";
     link.href = preloadHref;
-    link.type = "image/webp";
-    link.imageSrcset = buildSrcSet(getR2BaseKey(src!), "webp");
+    // Browsers without AVIF skip a preload of this type (and use WebP).
+    link.type = "image/avif";
+    link.imageSrcset = buildSrcSet(getR2BaseKey(src!), "avif");
     link.imageSizes = sizes;
     document.head.appendChild(link);
     return () => {
@@ -181,6 +189,7 @@ const CdnImage = forwardRef<HTMLImageElement, CdnImageProps>(function CdnImage(
 
   return (
     <picture>
+      <source type="image/avif" srcSet={buildSrcSet(key, "avif")} sizes={sizes} />
       <source type="image/webp" srcSet={buildSrcSet(key, "webp")} sizes={sizes} />
       <img
         ref={setImgRef}

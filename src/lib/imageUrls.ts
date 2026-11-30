@@ -36,12 +36,22 @@ export interface HeroImageSource {
   mobile_image_url?: string | null;
 }
 
-/** WebP widths stored for every `r2:` image (see src/lib/r2Upload.ts). */
+/**
+ * Widths stored for every `r2:` image, each as AVIF (smallest; served first)
+ * and WebP (for browsers without AVIF). See src/lib/r2Upload.ts.
+ */
 export const R2_VARIANT_WIDTHS = [400, 800, 1600] as const;
 
-/** srcset for an `r2:` variant set. */
-export function r2VariantSrcSet(base: string, key: string): string {
-  return R2_VARIANT_WIDTHS.map((w) => `${base}/${key}-${w}.webp ${w}w`).join(", ");
+/** srcset for an `r2:` variant set in one format. */
+export function r2VariantSrcSet(base: string, key: string, fmt: "webp" | "avif" = "webp"): string {
+  return R2_VARIANT_WIDTHS.map((w) => `${base}/${key}-${w}.${fmt} ${w}w`).join(", ");
+}
+
+/** Image attributes; `avifSrcSet` is set for `r2:` images (render it as a <picture> source). */
+export interface ImageAttrs {
+  src: string;
+  srcSet?: string;
+  avifSrcSet?: string;
 }
 
 /**
@@ -52,14 +62,21 @@ export function heroImageAttrs(
   slide: HeroImageSource,
   isMobile: boolean,
   r2Base: string,
-): { src: string; srcSet?: string; sizes: string } | null {
+): (ImageAttrs & { sizes: string }) | null {
   const raw = (isMobile && slide.mobile_image_url) || slide.image_url || "";
   if (!raw) return null;
   const sizes = isMobile ? "100vw" : "(min-width: 1280px) 1600px, 100vw";
   if (raw.startsWith("r2:")) {
     const base = r2Base.replace(/\/+$/, "");
     const key = raw.slice(3);
-    return base ? { src: `${base}/${key}-${isMobile ? 800 : 1600}.webp`, srcSet: r2VariantSrcSet(base, key), sizes } : null;
+    return base
+      ? {
+          src: `${base}/${key}-${isMobile ? 800 : 1600}.webp`,
+          srcSet: r2VariantSrcSet(base, key),
+          avifSrcSet: r2VariantSrcSet(base, key, "avif"),
+          sizes,
+        }
+      : null;
   }
   if (raw.startsWith("r2o:")) {
     const base = r2Base.replace(/\/+$/, "");
@@ -82,12 +99,14 @@ export const PDP_MAIN_IMAGE_SIZES = "(max-width: 1024px) 100vw, 600px";
  * What <CdnImage> requests for `raw` (src + srcset), so the Worker can preload
  * the product page's main photo with exactly the same URLs.
  */
-export function cdnImageAttrs(raw: string, r2Base: string): { src: string; srcSet?: string } | null {
+export function cdnImageAttrs(raw: string, r2Base: string): ImageAttrs | null {
   if (!raw) return null;
   const base = r2Base.replace(/\/+$/, "");
   if (raw.startsWith("r2:")) {
     const key = raw.slice(3);
-    return base ? { src: `${base}/${key}-800.webp`, srcSet: r2VariantSrcSet(base, key) } : null;
+    return base
+      ? { src: `${base}/${key}-800.webp`, srcSet: r2VariantSrcSet(base, key), avifSrcSet: r2VariantSrcSet(base, key, "avif") }
+      : null;
   }
   if (raw.startsWith("r2o:")) return base ? { src: `${base}/${raw.slice(4)}` } : null;
   if (isResizableUrl(raw)) return { src: resizedUrl(raw, 800), srcSet: resizedSrcSet(raw) };
