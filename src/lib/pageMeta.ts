@@ -95,13 +95,15 @@ export function shopMeta(category: Row | null): PageMeta {
 /**
  * A plain, absolute image URL for a share preview. Previews need a JPG/PNG
  * every app can show, of modest size (WhatsApp skips large ones): an r2:
- * variant set maps to its 1600 px JPEG copy, an r2o: ref to its object, a
+ * variant set maps to its 800 px JPEG copy, an r2o: ref to its object, a
  * resizable CDN photo is asked for at 1200 px.
  */
 export function shareImageUrl(src: string | null | undefined, r2Base: string, siteOrigin: string): string | undefined {
   if (!src) return undefined;
   const base = (r2Base || "").replace(/\/+$/, "");
-  if (src.startsWith("r2:")) return base ? `${base}/${src.slice(3)}-1600.jpg` : undefined;
+  // 800 px: large enough for Facebook's big preview card, small enough
+  // (about 100-150 KB) for WhatsApp, which skips large preview images.
+  if (src.startsWith("r2:")) return base ? `${base}/${src.slice(3)}-800.jpg` : undefined;
   if (src.startsWith("r2o:")) return base ? `${base}/${src.slice(4)}` : undefined;
   if (/^https?:\/\//.test(src)) {
     if (/^https:\/\/images\.unsplash\.com\//.test(src)) {
