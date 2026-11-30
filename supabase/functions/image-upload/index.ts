@@ -2,10 +2,10 @@
 //
 // Admin-only image uploader. Stores the bytes in Cloudflare R2 via the S3 API.
 //
-// - With `variants` (AVIF and WebP at 400/800/1600 px, encoded in the admin's
-//   browser by src/lib/r2Upload.ts): stores `{base}-original.jpg` plus
-//   `{base}-{w}.avif` and `{base}-{w}.webp` and returns `r2:{base}`, so the
-//   storefront downloads a size that fits the screen, as AVIF where supported.
+// - With `variants` (AVIF at 400/800/1600 px, encoded in the admin's browser
+//   by src/lib/r2Upload.ts): stores only `{base}-{w}.avif` (no original, no
+//   other format) and returns `r2:{base}`; the storefront downloads the size
+//   that fits the screen.
 // - Otherwise (SVG, GIF, video, or a browser that cannot encode WebP):
 //   stores the original and returns `r2o:{objectKey}`.
 //
@@ -50,9 +50,9 @@ const SUPPORTED_MIMES = new Set([
 ]);
 
 const RASTER_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
-// AVIF (served first) and WebP (fallback) at each storefront width.
-const VARIANT_NAMES = new Set(["400.webp", "800.webp", "1600.webp", "400.avif", "800.avif", "1600.avif"]);
-const VARIANT_MIME: Record<string, string> = { webp: "image/webp", avif: "image/avif" };
+// AVIF only, at each storefront width.
+const VARIANT_NAMES = new Set(["400.avif", "800.avif", "1600.avif"]);
+const VARIANT_MIME: Record<string, string> = { avif: "image/avif" };
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64.includes(",") ? b64.split(",")[1] : b64);
@@ -143,7 +143,8 @@ async function deleteAllForRef(ref: string) {
 
 function getObjectKeyFromRef(ref: string): string | null {
   if (ref.startsWith("r2o:")) return ref.slice(4);
-  if (ref.startsWith("r2:")) return `${ref.slice(3)}-original.jpg`;
+  // r2: images keep only AVIF copies; the largest stands in for the original.
+  if (ref.startsWith("r2:")) return `${ref.slice(3)}-1600.avif`;
   return null;
 }
 
@@ -301,8 +302,9 @@ Deno.serve(async (req) => {
     const rawMime = String(body?.mime || "image/jpeg").toLowerCase();
     const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
     const base64: string = String(body?.data || "");
+    const hasVariants = Array.isArray(body?.variants) && body.variants.length > 0;
 
-    if (!base64) {
+    if (!base64 && !hasVariants) {
       return new Response(JSON.stringify({ error: "missing_data" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -313,14 +315,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Decode base64 → bytes
-    const bin = atob(base64.includes(",") ? base64.split(",")[1] : base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-
-    // Optional resized copies made in the admin's browser (WebP at 400/800/1600).
-    // With them the image is stored as an `r2:` variant set, so the storefront
-    // downloads a size that fits the screen instead of the full original.
+    // Resized AVIF copies made in the admin's browser (400/800/1600). With
+    // them the image is stored as an `r2:` variant set of those files only.
     type Variant = { name: string; mime: string; data: string };
     const variants: Partial<Variant>[] = Array.isArray(body?.variants) ? body.variants : [];
     const validVariants = variants.filter((v): v is Variant =>
@@ -329,15 +325,21 @@ Deno.serve(async (req) => {
     const variantNames = new Set(validVariants.map((v) => v.name));
     if (RASTER_MIMES.has(mime) && validVariants.length === VARIANT_NAMES.size && variantNames.size === VARIANT_NAMES.size) {
       const baseKey = `${prefix}/${crypto.randomUUID()}`;
-      await Promise.all([
-        putR2(`${baseKey}-original.jpg`, bytes, mime),
-        ...validVariants.map((v) => putR2(`${baseKey}-${v.name}`, base64ToBytes(v.data), v.mime)),
-      ]);
+      await Promise.all(validVariants.map((v) => putR2(`${baseKey}-${v.name}`, base64ToBytes(v.data), v.mime)));
       return new Response(
         JSON.stringify({ baseKey, ref: `r2:${baseKey}` }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
+
+    if (!base64) {
+      return new Response(JSON.stringify({ error: "invalid_variants" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const bin = atob(base64.includes(",") ? base64.split(",")[1] : base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 
     const ext = EXT_FOR_MIME[mime] ?? "bin";
     const objectKey = `${prefix}/${crypto.randomUUID()}.${ext}`;

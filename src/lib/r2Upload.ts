@@ -146,11 +146,11 @@ const postFunctionJson = async (path: string, payload: any, timeoutMs: number): 
 
 
 // ── Responsive copies, made in the admin's browser ─────────────────────────
-// The storefront renders `r2:` refs at 400/800/1600 px as AVIF (about a third
-// smaller than WebP for the same look), with WebP for browsers without AVIF
-// (CdnImage, HeroSlider). Encoding happens here because the edge function's
-// CPU limit is far too small for it. Browsers cannot encode AVIF natively, so
-// a WebAssembly encoder is loaded for it, only when an image is uploaded.
+// Photos are stored as AVIF only, at 400/800/1600 px: no original and no
+// other format. The storefront picks the size that fits (CdnImage,
+// HeroSlider). Encoding happens here because the edge function's CPU limit is
+// far too small for it; browsers cannot encode AVIF natively, so a
+// WebAssembly encoder is loaded for it, only when an image is uploaded.
 const VARIANT_WIDTHS = [400, 800, 1600] as const;
 const RESIZABLE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 /** AVIF quality (0-100). 50 looks the same as WebP at 80 on product photos. */
@@ -173,12 +173,6 @@ function drawAt(bitmap: ImageBitmap, width: number): HTMLCanvasElement | null {
   return canvas;
 }
 
-async function encodeWebp(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.8));
-  // Browsers without a WebP encoder silently return PNG: treat as unsupported.
-  return blob && blob.type === "image/webp" ? blob : null;
-}
-
 let avifEncoder: Promise<typeof import("@jsquash/avif/encode").default> | null = null;
 
 async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
@@ -198,8 +192,8 @@ async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 /**
- * AVIF and WebP copies at each storefront width, or null if this browser
- * cannot make them (the image is then stored as uploaded, as an `r2o:` ref).
+ * AVIF copies at each storefront width, or null if this browser cannot make
+ * them (the image is then stored as uploaded, as an `r2o:` ref).
  */
 async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null> {
   if (!RESIZABLE_MIMES.has(mime) || typeof createImageBitmap !== "function") return null;
@@ -210,9 +204,8 @@ async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null>
       for (const w of VARIANT_WIDTHS) {
         const canvas = drawAt(bitmap, w);
         if (!canvas) return null;
-        const [webp, avif] = [await encodeWebp(canvas), await encodeAvif(canvas)];
-        if (!webp || !avif) return null;
-        out.push({ name: `${w}.webp`, mime: "image/webp", data: await blobToBase64(webp) });
+        const avif = await encodeAvif(canvas);
+        if (!avif) return null;
         out.push({ name: `${w}.avif`, mime: "image/avif", data: await blobToBase64(avif) });
       }
       return out;
@@ -241,11 +234,11 @@ export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<str
     else opts.onProgress(1);
   };
 
-  const [data, variants] = await Promise.all([
-    blobToBase64WithProgress(blob, (p) => report("read", p)),
-    opts.responsive ? makeVariants(blob, mime) : Promise.resolve(null),
-  ]);
-  const payload = variants ? { prefix: opts.prefix, mime, data, variants } : { prefix: opts.prefix, mime, data };
+  // With AVIF copies, only they are sent and stored (no original).
+  const variants = opts.responsive ? await makeVariants(blob, mime) : null;
+  const data = variants ? "" : await blobToBase64WithProgress(blob, (p) => report("read", p));
+  if (variants) report("read", 1);
+  const payload = variants ? { prefix: opts.prefix, mime, variants } : { prefix: opts.prefix, mime, data };
 
   // Kick off a processing easer that starts once upload bytes finish and runs
   // until the server responds (variant encoding + R2 uploads take real time).
@@ -333,7 +326,8 @@ export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<str
  */
 export async function loadR2ImageForCrop(ref: string): Promise<string> {
   if (!isR2Ref(ref)) throw new Error("Image is not a Cloudflare R2 reference");
-  const objectKey = ref.startsWith("r2o:") ? ref.slice(4) : `${ref.slice(3)}-original.jpg`;
+  // r2: images keep only AVIF copies: re-crop from the largest one.
+  const objectKey = ref.startsWith("r2o:") ? ref.slice(4) : `${ref.slice(3)}-1600.avif`;
   try {
     const direct = await fetch(`/__r2/${objectKey}`);
     const type = direct.headers.get("Content-Type") || "";

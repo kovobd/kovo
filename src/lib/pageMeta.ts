@@ -93,14 +93,15 @@ export function shopMeta(category: Row | null): PageMeta {
 }
 
 /**
- * A plain, absolute JPG/PNG/WebP URL for a share preview. Previews need a
- * real file: an r2: variant set maps to its original upload, an r2o: ref to
- * its object, a resizable CDN photo is asked for at 1200 px.
+ * A plain, absolute image URL for a share preview: an r2: variant set maps
+ * to its largest AVIF copy, an r2o: ref to its object, a resizable CDN photo
+ * is asked for at 1200 px.
  */
 export function shareImageUrl(src: string | null | undefined, r2Base: string, siteOrigin: string): string | undefined {
   if (!src) return undefined;
   const base = (r2Base || "").replace(/\/+$/, "");
-  if (src.startsWith("r2:")) return base ? `${base}/${src.slice(3)}-original.jpg` : undefined;
+  // Uploaded images are stored as AVIF only: share the largest copy.
+  if (src.startsWith("r2:")) return base ? `${base}/${src.slice(3)}-1600.avif` : undefined;
   if (src.startsWith("r2o:")) return base ? `${base}/${src.slice(4)}` : undefined;
   if (/^https?:\/\//.test(src)) {
     if (/^https:\/\/images\.unsplash\.com\//.test(src)) {
