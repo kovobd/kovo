@@ -104,9 +104,11 @@ const HomepageManager = ({ hideTitle: _hideTitle }: { hideTitle?: boolean }) => 
 
   const toggleEnabled = async (section: Section, v: boolean) => {
     setSections(prev => prev.map(s => s.id === section.id ? { ...s, enabled: v } : s));
-    const { error } = section.id === "hero"
-      ? await supabase.from("hero_settings").update({ enabled: v } as any).eq("id", "default")
-      : await supabase.from("homepage_sections").update({ enabled: v } as any).eq("id", section.id);
+    // The hero's switch also drives hero_settings.enabled (what the hero slider reads).
+    const { error } = await supabase.from("homepage_sections").update({ enabled: v } as any).eq("id", section.id);
+    if (!error && section.id === "hero") {
+      await supabase.from("hero_settings").update({ enabled: v } as any).eq("id", "default");
+    }
     if (error) {
       setSections(prev => prev.map(s => s.id === section.id ? { ...s, enabled: !v } : s));
       toast({ title: "Error", description: error.message, variant: "destructive" });
