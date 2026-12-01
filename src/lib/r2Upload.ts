@@ -154,10 +154,12 @@ const postFunctionJson = async (path: string, payload: any, timeoutMs: number): 
 // a WebAssembly encoder is loaded for it, only when an image is uploaded.
 const VARIANT_WIDTHS = [400, 800, 1600] as const;
 const RESIZABLE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
-/** AVIF quality (0-100). 50 looks the same as WebP at 80 on product photos. */
-const AVIF_QUALITY = 70;
+/** AVIF quality (0-100). 82 with full colour (4:4:4) looks the same as the original photo. */
+const AVIF_QUALITY = 82;
 /** AVIF encoder effort (0 = smallest file, slowest; 10 = fastest). */
-const AVIF_SPEED = 5;
+const AVIF_SPEED = 6;
+/** JPEG copies (older phones, link previews). */
+const JPEG_QUALITY = 0.92;
 
 type Variant = { name: string; mime: string; data: string };
 
@@ -183,7 +185,7 @@ async function encodeJpeg(canvas: HTMLCanvasElement): Promise<Blob | null> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "source-over";
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
   return blob && blob.type === "image/jpeg" ? blob : null;
 }
 
@@ -196,7 +198,14 @@ async function encodeAvif(canvas: HTMLCanvasElement): Promise<Blob | null> {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const out = await encode(pixels, { quality: AVIF_QUALITY, speed: AVIF_SPEED, enableSharpYUV: true });
+    const out = await encode(pixels, {
+      quality: AVIF_QUALITY,
+      speed: AVIF_SPEED,
+      // 4:4:4: keeps full colour detail (the default 4:2:0 halves it, which
+      // blurs edges, text and fine patterns on product photos).
+      subsample: 3,
+      enableSharpYUV: true,
+    });
     return out && out.byteLength ? new Blob([out], { type: "image/avif" }) : null;
   } catch (err) {
     avifEncoder = null;

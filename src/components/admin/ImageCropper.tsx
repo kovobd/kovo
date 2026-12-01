@@ -12,7 +12,7 @@ interface Props {
   aspect: CropAspect;
   onCancel: () => void;
   onCrop: (blob: Blob) => void | Promise<void>;
-  /** Output longest-edge in px. Defaults match the recommended sizes per aspect. */
+  /** Largest longest-edge in px (e.g. small avatars). Default: full resolution up to 4000 px. */
   outputMaxEdge?: number;
 }
 
@@ -29,9 +29,9 @@ const DEFAULT_OUT: Record<CropAspect, { w: number; h: number }> = {
 };
 
 const HINT: Record<CropAspect, string> = {
-  "4:5": "Output 2000 × 2500 · 4:5 (portrait)",
-  "16:9": "Output 1920 × 1080 · 16:9 (landscape)",
-  "1:1": "Output 1600 × 1600 · 1:1 (square)",
+  "4:5": "4:5 (portrait) · full quality",
+  "16:9": "16:9 (landscape) · full quality",
+  "1:1": "1:1 (square) · full quality",
 };
 
 const canvasToBlob = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> =>
@@ -39,23 +39,39 @@ const canvasToBlob = (canvas: HTMLCanvasElement, quality: number): Promise<Blob>
     canvas.toBlob((b) => (b ? res(b) : rej(new Error("blob failed"))), "image/jpeg", quality),
   );
 
-// The cropped area at the full output size, as a high-quality JPEG. No size
-// cap: the upload makes small AVIF/JPEG copies for the storefront anyway.
-const getCroppedBlob = async (src: string, area: Area, out: { w: number; h: number }): Promise<Blob> => {
+/** Longest edge of a cropped photo. Larger crops are scaled down to this. */
+const MAX_EDGE = 4000;
+
+// The cropped area at its own resolution (never enlarged, so no blur), as a
+// near-lossless JPEG. If the photo already has the right shape and was not
+// zoomed or moved, the uploaded file itself is returned, untouched.
+const getCroppedBlob = async (src: string, area: Area, maxEdge = MAX_EDGE): Promise<Blob> => {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.src = src;
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+  const whole =
+    Math.round(area.x) <= 1 && Math.round(area.y) <= 1 &&
+    Math.abs(area.width - img.naturalWidth) <= 2 && Math.abs(area.height - img.naturalHeight) <= 2;
+  if (whole && Math.max(img.naturalWidth, img.naturalHeight) <= maxEdge) {
+    try {
+      const original = await (await fetch(src)).blob();
+      if (original.type.startsWith("image/") && original.type !== "image/svg+xml") return original;
+    } catch {
+      /* re-encode below */
+    }
+  }
+  const scale = Math.min(1, maxEdge / Math.max(area.width, area.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(out.w));
-  canvas.height = Math.max(1, Math.round(out.h));
+  canvas.width = Math.max(1, Math.round(area.width * scale));
+  canvas.height = Math.max(1, Math.round(area.height * scale));
   const ctx = canvas.getContext("2d")!;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "#ffffff"; // JPEG has no transparency
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, canvas.width, canvas.height);
-  return canvasToBlob(canvas, 0.92);
+  return canvasToBlob(canvas, 0.97);
 };
 
 const ImageCropper = ({ open, imageSrc, aspect, onCancel, onCrop, outputMaxEdge }: Props) => {
@@ -72,14 +88,7 @@ const ImageCropper = ({ open, imageSrc, aspect, onCancel, onCrop, outputMaxEdge 
     setBusy(true);
     setBusyLabel("Cropping…");
     try {
-      const out = outputMaxEdge
-        ? aspect === "4:5"
-          ? { w: outputMaxEdge, h: Math.round(outputMaxEdge * 1.25) }
-          : aspect === "16:9"
-          ? { w: outputMaxEdge, h: Math.round(outputMaxEdge * 9 / 16) }
-          : { w: outputMaxEdge, h: outputMaxEdge }
-        : DEFAULT_OUT[aspect];
-      const blob = await getCroppedBlob(imageSrc, area, out);
+      const blob = await getCroppedBlob(imageSrc, area, outputMaxEdge);
       setBusyLabel("Uploading…");
       await onCrop(blob);
     } finally {
