@@ -35,7 +35,10 @@ function cacheFirst(req, cacheName) {
   return caches.open(cacheName).then((cache) =>
     cache.match(req).then((cached) => {
       if (cached) return cached;
-      return fetch(req).then((res) => {
+      return fetch(req).then((first) =>
+        // A remembered "missing" answer (from during a deploy): ask again.
+        first.status === 404 ? fetch(req.url, { cache: "reload" }) : first
+      ).then((res) => {
         if (res && res.status === 200 && res.type === "basic") cache.put(req, res.clone()).catch(() => {});
         return res;
       });

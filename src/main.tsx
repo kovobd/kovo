@@ -39,8 +39,9 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 // Vite's own signal that a code file for the next page could not be loaded.
-window.addEventListener("vite:preloadError", (event) => {
-  if (reloadForNewVersion()) event.preventDefault();
+// (Not preventDefault(): that makes the import resolve to nothing, and React crashes on it.)
+window.addEventListener("vite:preloadError", () => {
+  reloadForNewVersion();
 });
 
 const root = document.getElementById("root");

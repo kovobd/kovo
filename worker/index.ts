@@ -823,7 +823,13 @@ export default {
       return new Response(request.method === "HEAD" ? null : shell.body, { status: missing ? 404 : 200, headers });
     }
 
-    // Missing static file: a real 404 from the asset store.
-    return env.ASSETS.fetch(request);
+    // Missing static file: a real 404 from the asset store. Never cached: the
+    // store adds the "keep for a year" header of /assets/ to its 404s too, so a
+    // visitor who asked while a deploy was rolling out stayed broken.
+    const asset = await env.ASSETS.fetch(request);
+    if (asset.status !== 404) return asset;
+    const missingHeaders = new Headers(asset.headers);
+    missingHeaders.set("Cache-Control", "no-store");
+    return new Response(asset.body, { status: 404, headers: missingHeaders });
   },
 };
