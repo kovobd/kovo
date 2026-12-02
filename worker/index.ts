@@ -733,6 +733,30 @@ function applyPageMeta(rw: HTMLRewriter, meta: PageMeta, origin: string, r2Base:
   return rw;
 }
 
+// ── Missing pages ──────────────────────────────────────────────────────────
+// Same paths as src/App.tsx; anything else shows the app's "not found" page
+// and must say 404, so search engines do not list it.
+const PAGE_PATHS =
+  /^\/(?:|shop|product\/[^/]+|about|contact|policies(?:\/[^/]+)?|reviews|cart|checkout|order-confirmation|track-order|admin(?:\/.*)?)\/?$/;
+
+/** True if this address certainly has no page (unknown path, or a product the shop does not list). */
+async function isMissingPage(env: Env, ctx: ExecutionContext, url: URL): Promise<boolean> {
+  if (!PAGE_PATHS.test(url.pathname)) return true;
+  const m = url.pathname.match(/^\/product\/([^/]+)\/?$/);
+  if (!m) return false;
+  try {
+    const slug = decodeURIComponent(m[1]);
+    const version = await contentVersion(env, ctx, url.origin);
+    const text = await cachedPublicText(env, ctx, url.origin, "public-shop", "", version);
+    const products = text ? JSON.parse(text)?.data?.products : null;
+    // The list holds up to 500 products; a full list may not hold them all.
+    if (!Array.isArray(products) || products.length === 0 || products.length >= 500) return false;
+    return !products.some((p: { slug?: string; id?: string }) => p.slug === slug || p.id === slug);
+  } catch {
+    return false;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -785,8 +809,9 @@ export default {
     // this point: the asset store answers those before the Worker runs.
     const isPage = !/\.[a-z0-9]{1,5}$/i.test(url.pathname) || url.pathname.endsWith(".html");
     if ((request.method === "GET" || request.method === "HEAD") && isPage) {
+      const missing = await isMissingPage(env, ctx, url);
       try {
-        if (request.method === "GET" && routeData(url.pathname).length > 1) {
+        if (!missing && request.method === "GET" && routeData(url.pathname).length > 1) {
           return await serveStorefrontHtml(request, env, ctx, url);
         }
       } catch {
@@ -795,7 +820,7 @@ export default {
       const shell = await fetchShell(env, request, url);
       const headers = new Headers(shell.headers);
       headers.set("Cache-Control", "no-cache");
-      return new Response(request.method === "HEAD" ? null : shell.body, { status: 200, headers });
+      return new Response(request.method === "HEAD" ? null : shell.body, { status: missing ? 404 : 200, headers });
     }
 
     // Missing static file: a real 404 from the asset store.

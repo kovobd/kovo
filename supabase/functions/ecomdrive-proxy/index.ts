@@ -395,22 +395,6 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || "");
 
-    // Public action: triggered by storefront checkout. Push whenever the integration is enabled.
-    if (action === "auto_push") {
-      const orderId = String(body.orderId || "");
-      if (!orderId) return json(400, { error: "orderId required" });
-      const settings = await getSettings().catch(() => null);
-      if (!settings || !settings.enabled) {
-        return json(200, { success: true, skipped: true });
-      }
-      try {
-        const result = await pushOrder(orderId);
-        return json(200, result);
-      } catch (e: any) {
-        return json(200, { success: false, error: e?.message || String(e) });
-      }
-    }
-
     const authHeader = req.headers.get("Authorization");
     if (!authHeader?.startsWith("Bearer ")) return json(401, { error: "Unauthorized" });
     const token = authHeader.replace("Bearer ", "");

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { failed } from "@/lib/dbError";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -182,7 +183,8 @@ const FeaturedCategoriesManager = ({ hideTitle: _hideTitle }: { hideTitle?: bool
     const reordered = arrayMove(items, oldI, newI).map((s, i) => ({ ...s, sort_order: i }));
     setItems(reordered);
     // ONE write instead of N — see public.bulk_update_sort_order().
-    await supabase.rpc("bulk_update_sort_order" as any, { _table: "featured_categories", _ids: reordered.map(s => s.id) });
+    const { error } = await supabase.rpc("bulk_update_sort_order" as any, { _table: "featured_categories", _ids: reordered.map(s => s.id) });
+    if (failed(error, "Could not save the order")) return setItems(items);
     invalidatePublic();
   };
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, forwardRef } from "react";
+import { failed } from "@/lib/dbError";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -255,7 +256,8 @@ const TrackingPixels = forwardRef<HTMLDivElement, { hideTitle?: boolean }>(({ hi
     const id = pendingRemoveId;
     if (!id) return;
     setPendingRemoveId(null);
-    await supabase.from("tracking_pixels").delete().eq("id", id);
+    const { error } = await supabase.from("tracking_pixels").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     const next = pixels.filter(px => px.id !== id);
     setPixels(next);
     rebase(next);

@@ -393,8 +393,9 @@ const ReviewEditor = ({
       // Persist media changes
       const toDelete = media.filter((m) => m.removed && m.id);
       if (toDelete.length) {
-        await (supabase.from("site_review_media" as any) as any)
+        const { error } = await (supabase.from("site_review_media" as any) as any)
           .delete().in("id", toDelete.map((m) => m.id));
+        if (error) throw error;
         toDelete.forEach((m) => {
           if (m.r2_key) deleteR2Asset(m.r2_key, { force: true }).catch(() => {});
         });
@@ -417,11 +418,10 @@ const ReviewEditor = ({
           file_size: m.file_size ?? null,
           sort_order: i,
         };
-        if (m.id) {
-          await (supabase.from("site_review_media" as any) as any).update({ sort_order: i }).eq("id", m.id);
-        } else {
-          await (supabase.from("site_review_media" as any) as any).insert(row);
-        }
+        const { error } = m.id
+          ? await (supabase.from("site_review_media" as any) as any).update({ sort_order: i }).eq("id", m.id)
+          : await (supabase.from("site_review_media" as any) as any).insert(row);
+        if (error) throw error;
       }
 
       toast({ title: "Review saved" });
@@ -706,13 +706,14 @@ const ReviewsManager = () => {
       if (error) throw error;
       // Duplicate media rows (referencing same R2 assets — not copied)
       if (r.media?.length) {
-        await (supabase.from("site_review_media" as any) as any).insert(
+        const { error: mediaErr } = await (supabase.from("site_review_media" as any) as any).insert(
           r.media.map((m, i) => ({
             review_id: data.id, kind: m.kind, provider: m.provider, external_video_id: m.external_video_id,
             r2_key: m.r2_key, url: m.url, thumbnail_url: m.thumbnail_url,
             width: m.width, height: m.height, file_size: m.file_size, sort_order: i,
           }))
         );
+        if (mediaErr) throw mediaErr;
       }
       toast({ title: "Duplicated" });
       refresh();
@@ -723,7 +724,8 @@ const ReviewsManager = () => {
 
   const handleToggleVisible = async (r: SiteReviewRow) => {
     try {
-      await (supabase.from("site_reviews" as any) as any).update({ is_visible: !r.is_visible }).eq("id", r.id);
+      const { error } = await (supabase.from("site_reviews" as any) as any).update({ is_visible: !r.is_visible }).eq("id", r.id);
+      if (error) throw error;
       refresh();
     } catch (err: any) {
       toast({ title: "Update failed", description: err?.message, variant: "destructive" });

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { fromLocalInput, toLocalInput } from "@/lib/localDateTime";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,7 +98,8 @@ const OfferManager = () => {
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this offer?")) return;
-    await supabase.from("offers").delete().eq("id", id);
+    const { error } = await supabase.from("offers").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     bumpStorefrontVersion();
     toast({ title: "Offer deleted" });
     fetchData();
@@ -137,11 +140,11 @@ const OfferManager = () => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-sm font-medium text-foreground mb-1 block">Start Date</label>
-              <Input type="datetime-local" value={editing.start_date?.slice(0, 16) ?? ""} onChange={(e) => setEditing({ ...editing, start_date: e.target.value ? new Date(e.target.value).toISOString() : null })} />
+              <Input type="datetime-local" value={toLocalInput(editing.start_date)} onChange={(e) => setEditing({ ...editing, start_date: fromLocalInput(e.target.value) })} />
             </div>
             <div>
               <label className="text-sm font-medium text-foreground mb-1 block">End Date</label>
-              <Input type="datetime-local" value={editing.end_date?.slice(0, 16) ?? ""} onChange={(e) => setEditing({ ...editing, end_date: e.target.value ? new Date(e.target.value).toISOString() : null })} />
+              <Input type="datetime-local" value={toLocalInput(editing.end_date)} onChange={(e) => setEditing({ ...editing, end_date: fromLocalInput(e.target.value) })} />
             </div>
           </div>
           <div>
@@ -250,7 +253,8 @@ const OfferManager = () => {
                 <Switch
                   checked={o.enabled}
                   onCheckedChange={async (v) => {
-                    await supabase.from("offers").update({ enabled: v }).eq("id", o.id);
+                    const { error } = await supabase.from("offers").update({ enabled: v }).eq("id", o.id);
+                    if (failed(error, "Could not save")) return;
                     bumpStorefrontVersion();
                     setOffers(offers.map((x) => x.id === o.id ? { ...x, enabled: v } : x));
                   }}

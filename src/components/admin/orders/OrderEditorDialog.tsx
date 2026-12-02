@@ -734,7 +734,7 @@ export default function OrderEditorDialog({ open, onClose, source, onSubmitted }
         customer_name: customerName || "Customer",
         customer_email: email || null,
         customer_phone: digits,
-        customer_address: address || null,
+        customer_address: address || "",
         customer_city: zoneLabel,
         shipping_address: { country: "Bangladesh", line1: address || null, delivery_zone: zoneLabel },
         items: orderItems as any,
@@ -745,18 +745,6 @@ export default function OrderEditorDialog({ open, onClose, source, onSubmitted }
         notes: composedNotes,
       }).select().single();
       if (error) throw error;
-      await Promise.all(items.map((it) =>
-        it.variantId
-          ? supabase.rpc("decrement_variant_stock", { _variant_id: it.variantId, _quantity: it.quantity })
-          : supabase.rpc("decrement_product_stock", { _product_id: it.id, _quantity: it.quantity }),
-      ));
-      if (appliedCoupon?.code) {
-        supabase.rpc("increment_coupon_usage", { _code: appliedCoupon.code }).then(() => {}, () => {});
-      }
-      await supabase.rpc("upsert_checkout_customer", {
-        _name: customerName || "Customer", _email: email || null,
-        _phone: digits, _order_total: total, _address: address || null, _city: zoneLabel,
-      });
       if (paymentMethod === "cod" && order?.id) {
         supabase.functions
           .invoke("steadfast-proxy", { body: { action: "create_order", orderId: order.id } })

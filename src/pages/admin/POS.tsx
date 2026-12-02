@@ -193,21 +193,9 @@ const POS = ({ hideTitle }: { hideTitle?: boolean }) => {
     if (!confirm(`Undo sale #${order.order_number}? This will restore stock, reverse customer stats, and delete the order.`)) return;
     setUndoingId(order.id);
     try {
-      const items = (order.items as any[]) || [];
-      await Promise.all(items.map((item: any) => {
-        if (item.variant_id) {
-          return (supabase as any).rpc("increment_variant_stock", { _variant_id: item.variant_id, _quantity: item.quantity });
-        }
-        return (supabase as any).rpc("increment_product_stock", { _product_id: item.product_id || item.id, _quantity: item.quantity });
-      }));
-
-      await (supabase as any).rpc("reverse_customer_order", { _email: order.customer_email, _order_total: Number(order.total) });
-
-      if (order.coupon_code) {
-        await (supabase as any).rpc("decrement_coupon_usage", { _code: order.coupon_code });
-      }
-
-      await supabase.from("orders").delete().eq("id", order.id);
+      // Stock, customer totals, coupon and the order: all or nothing.
+      const { error } = await (supabase as any).rpc("undo_pos_sale", { _order_id: order.id });
+      if (error) throw error;
 
       toast({ title: "Sale undone", description: `Order #${order.order_number} reversed. Stock restored.` });
       setHistory((prev) => prev.filter((h) => h.id !== order.id));
@@ -355,12 +343,12 @@ const POS = ({ hideTitle }: { hideTitle?: boolean }) => {
         };
       });
 
-      const resolvedEmail = customerEmail || "pos@store.local";
+      const resolvedEmail = customerEmail.trim() || null;
       const resolvedName = customerName || "Walk-in Customer";
 
       const { data: order, error } = await supabase.from("orders").insert({
         order_number: orderNumber, customer_name: resolvedName, customer_email: resolvedEmail,
-        customer_phone: customerPhone || null, items, subtotal, discount_amount: discount,
+        customer_phone: customerPhone || "", items, subtotal, discount_amount: discount,
         shipping_cost: 0, total, order_status: "delivered", payment_status: "paid",
         notes: `POS Sale — ${paymentMethod}`, coupon_code: appliedCoupon?.code || null,
         is_pos: true,
@@ -368,16 +356,7 @@ const POS = ({ hideTitle }: { hideTitle?: boolean }) => {
 
       if (error) throw error;
 
-      await Promise.all(cart.map((c) => {
-        if (c.variant) {
-          return supabase.rpc("decrement_variant_stock", { _variant_id: c.variant.id, _quantity: c.quantity });
-        }
-        return supabase.rpc("decrement_product_stock", { _product_id: c.product.id, _quantity: c.quantity });
-      }));
-      await supabase.rpc("upsert_checkout_customer", { _name: resolvedName, _email: resolvedEmail, _phone: customerPhone || "", _order_total: total });
-      if (appliedCoupon?.type === "coupon") await supabase.rpc("increment_coupon_usage", { _code: appliedCoupon.code });
-
-      if (resolvedEmail && resolvedEmail !== "pos@store.local") {
+      if (resolvedEmail) {
         const { subscribeToNewsletter } = await import("@/lib/newsletter");
         await subscribeToNewsletter(resolvedEmail);
       }

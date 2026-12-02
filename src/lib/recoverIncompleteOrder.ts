@@ -1,6 +1,6 @@
 // Client-side incomplete-order recovery.
-// Inserts a real order from an incomplete cart, decrements stock per line
-// (variant-aware), marks the incomplete row as recovered, and best-effort
+// Inserts a real order from an incomplete cart (the database takes the stock),
+// marks the incomplete row as recovered, and best-effort
 // pushes to the active courier when payment is COD.
 
 import { uuid } from "@/lib/uuid";
@@ -106,7 +106,7 @@ export async function recoverIncompleteOrderClient(p: RecoverPayload): Promise<R
       customer_name: p.customer.name || "Customer",
       customer_email: p.customer.email ?? null,
       customer_phone: p.customer.phone,
-      customer_address: p.customer.address ?? null,
+      customer_address: p.customer.address ?? "",
       customer_city: p.customer.city ?? null,
       shipping_address: p.shippingAddress as any,
       items: orderItems as any,
@@ -124,38 +124,15 @@ export async function recoverIncompleteOrderClient(p: RecoverPayload): Promise<R
     .single();
   if (insertErr) throw insertErr;
 
-  // 4. Decrement stock per line (variant-aware).
-  await Promise.all(
-    p.items.map((it) =>
-      it.variant_id
-        ? supabase.rpc("decrement_variant_stock", { _variant_id: it.variant_id, _quantity: it.quantity })
-        : supabase.rpc("decrement_product_stock", { _product_id: it.product_id, _quantity: it.quantity }),
-    ),
-  );
-
-  // 5. Coupon usage (best effort).
-  if (p.couponCode) {
-    supabase.rpc("increment_coupon_usage", { _code: p.couponCode }).then(() => {}, () => {});
-  }
-
-  // 6. Upsert customer record (best effort).
-  await supabase.rpc("upsert_checkout_customer", {
-    _name: p.customer.name || "Customer",
-    _email: p.customer.email ?? null,
-    _phone: p.customer.phone,
-    _order_total: p.total,
-    _address: p.customer.address ?? null,
-    _city: p.customer.city ?? null,
-  }).then(() => {}, () => {});
-
-  // 7. Mark incomplete order as recovered.
-  await supabase.rpc("mark_incomplete_order_recovered", {
+  // 4. Mark incomplete order as recovered.
+  const { error: markErr } = await supabase.rpc("mark_incomplete_order_recovered", {
     _session_id: row.session_id ?? "",
     _phone: row.phone ?? p.sessionPhone,
     _order_id: order.id,
   });
+  if (markErr) console.warn("recovery mark failed:", markErr.message);
 
-  // 8. Optional courier push for COD.
+  // 5. Optional courier push for COD.
   if (p.paymentMethod === "cod") {
     supabase.functions
       .invoke("steadfast-proxy", { body: { action: "create_order", orderId: order.id } })

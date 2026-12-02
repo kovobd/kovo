@@ -121,10 +121,6 @@ export function calculateAppliedOffers(
             productNames[freeProductId] || productNames[offer.product_id] || "Free Item";
           const setsQualified = Math.floor(matchedQty / offer.buy_quantity);
           const freeQty = setsQualified * offer.get_quantity;
-          const freeItemUnitPrice =
-            productPrices[freeProductId] ??
-            representative?.price ??
-            0;
 
           applied.push({
             offerId: offer.id,
@@ -139,9 +135,8 @@ export function calculateAppliedOffers(
                 quantity: freeQty,
               },
             ],
-            // Same-product BXGY: free item is additive → no order-level discount.
-            // Different-product BXGY: the free item's value IS the discount.
-            discountAmount: isSameProduct ? 0 : freeQty * freeItemUnitPrice,
+            // The free item is added at price 0; nothing more comes off the order.
+            discountAmount: 0,
           });
         }
         break;

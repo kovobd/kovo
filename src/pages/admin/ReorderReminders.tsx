@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from "react";
+import { failed } from "@/lib/dbError";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -1376,11 +1377,12 @@ function ManualReminderDialog({
     const total = cust?.total_orders ?? 0;
     const priority: Priority = total >= 3 ? "high" : total === 2 ? "medium" : "low";
     // Supersede any existing open reminders for this phone+product to avoid duplicates.
-    await supabase.from("product_reminders" as any)
+    const { error: oldErr } = await supabase.from("product_reminders" as any)
       .update({ status: "superseded", resolved_at: new Date().toISOString() } as any)
       .eq("customer_phone", digits)
       .eq("product_id", productId)
       .in("status", ["pending", "called", "follow_up", "no_response", "interested"]);
+    if (failed(oldErr, "Failed")) { setSaving(false); return; }
     const { error } = await supabase.from("product_reminders" as any).insert({
       product_id: productId, product_name_snapshot: prod?.name ?? null,
       customer_id: cust?.id ?? null, customer_phone: digits,
@@ -1798,13 +1800,13 @@ const ReorderReminders = () => {
       }
       const stamp = new Date().toISOString();
       // Append timeline entry per row so bulk calls are auditable too.
-      await Promise.all(rows.filter((r) => ids.includes(r.id)).map((r) => {
+      const results = await Promise.all(rows.filter((r) => ids.includes(r.id)).map((r) => {
         const next = appendTimeline(r.notes_timeline, { at: stamp, action: "Marked as called (bulk)", status: "called" });
         return supabase.from("product_reminders" as any)
           .update({ status: "called", called_at: stamp, last_contacted_at: stamp, notes_timeline: next } as any)
           .eq("id", r.id);
       }));
-      const error = null as any;
+      const error = results.find((r) => r.error)?.error;
       if (error) throw error;
       toast({ title: `Marked ${ids.length} as called` });
       setSelected(new Set());
@@ -1874,7 +1876,8 @@ const ReorderReminders = () => {
           : `Bulk · Reminder Date Changed · ${fmtDate(r.due_date)} → ${fmtDate(bulkDate)}`;
         const nextStatus = (r.status === "no_response" || r.status === "follow_up") ? r.status : "pending";
         const newTimeline = appendTimeline(r.notes_timeline, { at: stamp, action, status: nextStatus });
-        await tbl().update({ notes_timeline: newTimeline } as any).eq("id", r.id);
+        const { error } = await tbl().update({ notes_timeline: newTimeline } as any).eq("id", r.id);
+        if (error) throw error;
       }));
       toast({ title: `Updated ${rows.length} reminder${rows.length === 1 ? "" : "s"}`, description: fmtDate(bulkDate) });
       setBulkDateOpen(false);

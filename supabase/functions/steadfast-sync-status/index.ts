@@ -127,6 +127,7 @@ Deno.serve(async (req) => {
       .is("steadfast_consignment_id", null)
       .eq("courier_sync_failed", true)
       .eq("payment_method", "cod")
+      .is("deleted_at", null)
       .not("order_status", "in", "(delivered,cancelled)")
       .limit(50);
 
@@ -141,7 +142,7 @@ Deno.serve(async (req) => {
           recipient_name: o.customer_name || "Customer",
           recipient_phone: phone,
           recipient_address: address,
-          cod_amount: Number(o.total),
+          cod_amount: o.payment_status !== "paid" ? Number(o.total) : 0,
           note: o.notes || "",
           delivery_type: 0,
         };

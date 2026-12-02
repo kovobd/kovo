@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { failed } from "@/lib/dbError";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -276,7 +277,8 @@ const AnnouncementEditor = () => {
     // ONE write instead of N — see public.bulk_update_sort_order().
     const ids = reordered.filter(i => !i.id.startsWith("new-")).map(i => i.id);
     if (ids.length) {
-      await supabase.rpc("bulk_update_sort_order" as any, { _table: "announcement_bar", _ids: ids });
+      const { error } = await supabase.rpc("bulk_update_sort_order" as any, { _table: "announcement_bar", _ids: ids });
+      if (failed(error, "Could not save the order")) return setItems(items);
     }
     setBaseline(prev => {
       const next = { ...prev };

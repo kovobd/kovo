@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -244,7 +245,8 @@ const HeroManager = () => {
 
   const deleteSlide = async (id: string) => {
     if (!confirm("Delete this slide?")) return;
-    await supabase.from("hero_slides").delete().eq("id", id);
+    const { error } = await supabase.from("hero_slides").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     setSlides(prev => prev.filter(x => x.id !== id));
     setSavedSlides(prev => { const c = { ...prev }; delete c[id]; return c; });
     bumpStorefrontVersion();
@@ -264,9 +266,10 @@ const HeroManager = () => {
   };
 
   const toggleEnabled = async (id: string, v: boolean) => {
+    const { error } = await supabase.from("hero_slides").update({ enabled: v } as any).eq("id", id);
+    if (failed(error)) return;
     setSlides(prev => prev.map(sl => sl.id === id ? { ...sl, enabled: v } : sl));
     setSavedSlides(prev => prev[id] ? ({ ...prev, [id]: { ...prev[id], enabled: v } }) : prev);
-    await supabase.from("hero_slides").update({ enabled: v } as any).eq("id", id);
     bumpStorefrontVersion();
   };
 
@@ -277,7 +280,8 @@ const HeroManager = () => {
     const reordered = arrayMove(slides, oldI, newI).map((s, i) => ({ ...s, sort_order: i }));
     setSlides(reordered);
     // ONE write instead of N — see public.bulk_update_sort_order().
-    await supabase.rpc("bulk_update_sort_order" as any, { _table: "hero_slides", _ids: reordered.map(s => s.id) });
+    const { error } = await supabase.rpc("bulk_update_sort_order" as any, { _table: "hero_slides", _ids: reordered.map(s => s.id) });
+    if (failed(error, "Could not save the order")) return setSlides(slides);
     setSavedSlides(Object.fromEntries(reordered.map(x => [x.id, { ...x }])));
     bumpStorefrontVersion();
   };

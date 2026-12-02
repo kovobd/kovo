@@ -438,7 +438,7 @@ const Orders = () => {
             order_number: order.order_number, customer_name: order.customer_name,
             customer_phone: order.customer_phone || "", full_address: fullAddress,
             city: addr.city || "", district: addr.district || "", notes: order.notes || "",
-            total_quantity: totalQty, item_description: itemDesc, total: order.total,
+            total_quantity: totalQty, item_description: itemDesc, total: order.total, payment_status: order.payment_status,
             ...(overrides?.pathao_city_id ? { pathao_city_id: overrides.pathao_city_id } : {}),
             ...(overrides?.pathao_zone_id ? { pathao_zone_id: overrides.pathao_zone_id } : {}),
             ...(overrides?.pathao_area_id ? { pathao_area_id: overrides.pathao_area_id } : {}),
@@ -553,33 +553,10 @@ const Orders = () => {
       const total = Math.max(0, subtotal - totalDiscount + Number(editData.shipping_cost));
       const allItems = [...editData.items, ...freeGiftItems];
 
-      // Compute net stock delta vs. the saved order so admin edits don't
-      // silently desync inventory. We only decrement on net increases —
-      // reductions/removals are NOT auto-restocked (admin should adjust
-      // stock manually to avoid double-counting cancellations).
-      const keyOf = (i: any) => `${i.product_id || i.id || ""}::${i.variant_id || ""}`;
-      const oldMap = new Map<string, number>();
-      ((selected.items as any[]) || []).forEach((i: any) => {
-        const k = keyOf(i);
-        if (!k.startsWith("::")) oldMap.set(k, (oldMap.get(k) || 0) + (Number(i.quantity) || 0));
-      });
-      const newMap = new Map<string, number>();
-      allItems.forEach((i: any) => {
-        const k = keyOf(i);
-        if (!k.startsWith("::")) newMap.set(k, (newMap.get(k) || 0) + (Number(i.quantity) || 0));
-      });
-      const stockDeltas: { product_id: string; variant_id: string | null; delta: number }[] = [];
-      newMap.forEach((qty, k) => {
-        const delta = qty - (oldMap.get(k) || 0);
-        if (delta > 0) {
-          const [product_id, variant_id] = k.split("::");
-          stockDeltas.push({ product_id, variant_id: variant_id || null, delta });
-        }
-      });
-
+      // Stock follows the saved items (database trigger).
       const { error } = await supabase.from("orders").update({
         customer_name: editData.customer_name, customer_email: editData.customer_email,
-        customer_phone: editData.customer_phone || null, shipping_address: editData.shipping_address,
+        customer_phone: editData.customer_phone || "", shipping_address: editData.shipping_address,
         items: allItems, subtotal, shipping_cost: editData.shipping_cost,
         discount_amount: totalDiscount, coupon_code: editData.coupon_code || null, total,
         notes: editData.notes || null, order_status: editData.order_status, payment_status: editData.payment_status,
@@ -589,13 +566,6 @@ const Orders = () => {
       if (error) {
         toast({ title: "Error", description: error.message, variant: "destructive" });
       } else {
-        if (stockDeltas.length > 0) {
-          await Promise.all(stockDeltas.map((s) =>
-            s.variant_id
-              ? supabase.rpc("decrement_variant_stock", { _variant_id: s.variant_id, _quantity: s.delta })
-              : supabase.rpc("decrement_product_stock", { _product_id: s.product_id, _quantity: s.delta })
-          ));
-        }
         const updated = { ...selected, ...editData, items: allItems, subtotal, total, discount_amount: totalDiscount };
         setSelected(updated);
         patchOrderInCache(selected.id, { ...editData, items: allItems, subtotal, total, discount_amount: totalDiscount });
@@ -646,7 +616,7 @@ const Orders = () => {
 
     const { error } = await supabase.from("orders").insert({
       order_number: orderNumber, customer_name: newOrder.customer_name,
-      customer_email: newOrder.customer_email, customer_phone: newOrder.customer_phone || null,
+      customer_email: newOrder.customer_email, customer_phone: newOrder.customer_phone || "",
       shipping_address: newOrder.shipping_address, items: allItems, subtotal,
       shipping_cost: newOrder.shipping_cost, discount_amount: totalDiscount,
       coupon_code: newOrder.coupon_code || null, total, notes: newOrder.notes || null,
@@ -657,19 +627,7 @@ const Orders = () => {
     if (error) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } else {
-      await Promise.all(
-        allItems.filter((i: any) => i.product_id && i.quantity).map((i: any) =>
-          i.variant_id
-            ? supabase.rpc("decrement_variant_stock", { _variant_id: i.variant_id, _quantity: i.quantity || 1 })
-            : supabase.rpc("decrement_product_stock", { _product_id: i.product_id, _quantity: i.quantity || 1 })
-        )
-      );
-      if (newOrder.coupon_code && couponDisc > 0) await supabase.rpc("increment_coupon_usage", { _code: newOrder.coupon_code });
       if (newOrder.customer_email) await supabase.rpc("subscribe_newsletter", { _email: newOrder.customer_email });
-      await supabase.rpc("upsert_checkout_customer", {
-        _name: newOrder.customer_name, _email: newOrder.customer_email,
-        _phone: newOrder.customer_phone || "", _order_total: total,
-      });
       toast({ title: "Order created", description: `Order #${orderNumber}` });
       setCreating(false);
       setNewOrder({

@@ -6,15 +6,14 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// Origin allowlist (comma-separated env var). Empty/unset => disabled.
-const ALLOWED_ORIGINS = (Deno.env.get("CAPI_ALLOWED_ORIGINS") || "")
+// Sites allowed to send events (CAPI_ALLOWED_ORIGINS, comma-separated, overrides).
+const ALLOWED_ORIGINS = (Deno.env.get("CAPI_ALLOWED_ORIGINS") || "https://kovobd.com,https://www.kovobd.com")
   .split(",").map((s) => s.trim()).filter(Boolean);
 
 function isOriginAllowed(req: Request): boolean {
-  if (ALLOWED_ORIGINS.length === 0) return true; // disabled
   const origin = req.headers.get("origin") || "";
   const referer = req.headers.get("referer") || "";
-  return ALLOWED_ORIGINS.some((o) => origin === o || referer.startsWith(o));
+  return ALLOWED_ORIGINS.some((o) => origin === o || referer === o || referer.startsWith(`${o}/`));
 }
 
 const ALLOWED_EVENTS = new Set([

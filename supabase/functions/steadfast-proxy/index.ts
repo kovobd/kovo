@@ -92,7 +92,7 @@ async function pushOrder(supabase: any, order: any) {
     recipient_name: order.customer_name || "Customer",
     recipient_phone: phone,
     recipient_address: address,
-    cod_amount: order.payment_method === "cod" ? Number(order.total) : 0,
+    cod_amount: order.payment_method === "cod" && order.payment_status !== "paid" ? Number(order.total) : 0,
     note: order.notes || "",
     delivery_type: 0,
   };
@@ -195,6 +195,8 @@ Deno.serve(async (req) => {
         .select("*")
         .is("steadfast_consignment_id", null)
         .eq("payment_method", "cod")
+        .eq("is_pos", false)
+        .is("deleted_at", null)
         .not("order_status", "in", "(delivered,cancelled)")
         .limit(500);
       if (!orders || orders.length === 0) return json({ success: true, count: 0, message: "কোনো অসিঙ্ক অর্ডার নেই" });
@@ -208,7 +210,7 @@ Deno.serve(async (req) => {
           recipient_name: o.customer_name || "Customer",
           recipient_phone: phone,
           recipient_address: address,
-          cod_amount: o.payment_method === "cod" ? Number(o.total) : 0,
+          cod_amount: o.payment_status !== "paid" ? Number(o.total) : 0,
           note: o.notes || "",
           delivery_type: 0,
         };

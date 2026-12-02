@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { CURRENCY_SYMBOL, toBanglaDigits } from "@/lib/currency";
-import { getAllProductOffers, calculateAppliedOffers, type ProductOffer } from "@/lib/productOffers";
+import { getAllProductOffers, calculateAppliedOffers, invalidateProductOffersCache, type ProductOffer } from "@/lib/productOffers";
 import { subscribeToNewsletter } from "@/lib/newsletter";
 import { useDocumentMeta } from "@/hooks/useDocumentMeta";
 import {
@@ -21,7 +21,10 @@ import {
 } from "@/lib/incompleteOrder";
 
 import { PAYMENT_METHODS, fetchPaymentOptions, type PaymentMethod, type PaymentOptions } from "@/lib/checkoutOptions";
-import { useDeliveryZones } from "@/hooks/useDeliveryZones";
+import { checkoutTotals } from "@/lib/checkoutTotals";
+import { fetchChangedPrices } from "@/lib/cartPrices";
+import { useQueryClient } from "@tanstack/react-query";
+import { useDeliveryZones, deliveryZonesKey } from "@/hooks/useDeliveryZones";
 import { useCartProductMeta } from "@/hooks/useCartProductMeta";
 
 const Checkout = () => {
@@ -33,6 +36,7 @@ const Checkout = () => {
   });
   const { items, totalPrice, clearCart } = useCartStore();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [couponCode, setCouponCode] = useState("");
@@ -117,8 +121,22 @@ const Checkout = () => {
     setZonesLoaded(true);
   }, [zonesData]);
 
+  const reloadOffers = () => {
+    invalidateProductOffersCache();
+    return getAllProductOffers().then(setProductOffers);
+  };
   useEffect(() => {
     getAllProductOffers().then(setProductOffers);
+  }, []);
+
+  // The cart is kept between visits: bring old prices up to date.
+  const refreshPrices = async () => {
+    const changed = await fetchChangedPrices(useCartStore.getState().items);
+    if (Object.keys(changed).length) useCartStore.getState().setPrices(changed);
+  };
+  useEffect(() => {
+    refreshPrices().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const matchedZone = deliveryZones.find(z => z.id === selectedZoneId) || deliveryZones[0] || null;
@@ -158,27 +176,8 @@ const Checkout = () => {
     () => calculateAppliedOffers(items, productOffers, productNames, productPrices),
     [items, productOffers, productNames, productPrices],
   );
-  const productOfferDiscount = useMemo(
-    () => appliedProductOffers.reduce((sum, offer) => sum + offer.discountAmount, 0),
-    [appliedProductOffers],
-  );
-  const hasFreeShippingOffer = useMemo(
-    () => appliedProductOffers.some((o) => o.offerType === "free_shipping" || o.offerType === "buy_x_get_y_free_delivery"),
-    [appliedProductOffers],
-  );
-  const discountedSubtotal = Math.max(0, subtotal - productOfferDiscount);
-  const zoneCharge = matchedZone ? Number(matchedZone.delivery_charge) || 0 : 120;
-  const zoneFreeMin = matchedZone ? Number(matchedZone.free_delivery_minimum) || 0 : 0;
-  const shippingCost = hasFreeShippingOffer || (zoneFreeMin > 0 && subtotal >= zoneFreeMin) ? 0 : zoneCharge;
-
-  const couponDiscount = appliedCoupon
-    ? appliedCoupon.discount_type === "percentage"
-      ? Math.round(discountedSubtotal * (appliedCoupon.discount_value / 100))
-      : Math.min(appliedCoupon.discount_value, discountedSubtotal)
-    : 0;
-
-  const totalDiscount = productOfferDiscount + couponDiscount;
-  const total = Math.max(0, subtotal - totalDiscount + shippingCost);
+  const { offerDiscount: productOfferDiscount, afterOffers: discountedSubtotal, couponDiscount, totalDiscount, shippingCost, total } =
+    checkoutTotals({ subtotal, offers: appliedProductOffers, coupon: appliedCoupon, zone: matchedZone });
 
   // ── Incomplete order auto-save ──
   // Persist progress ONLY when phone is a valid BD mobile and cart is non-empty.
@@ -367,21 +366,18 @@ const Checkout = () => {
     });
 
     if (error) {
+      const changed = error.message.startsWith("PRICE_CHANGED: ");
+      if (changed) {
+        await Promise.all([refreshPrices(), queryClient.refetchQueries({ queryKey: deliveryZonesKey }), reloadOffers()]).catch(() => undefined);
+      }
       setSubmitting(false);
-      toast({ title: "Order failed", description: error.message, variant: "destructive" });
+      toast({
+        title: changed ? "Please check your total" : "Order failed",
+        description: error.message.replace("PRICE_CHANGED: ", ""),
+        variant: "destructive",
+      });
       return;
     }
-
-    // Stock, coupon usage and the customer record, worked out by the database
-    // from the stored order (a shopper cannot change stock or coupons directly).
-    // Awaited so it is not cut off by the page change; an order is never lost
-    // over it.
-    // (Not in the generated types yet: migration 20261124130000.)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.rpc as any)("finalize_storefront_order", { _order_id: orderId })
-      .then(({ error: finErr }: { error: { message: string } | null }) => {
-        if (finErr) console.warn("order finalize failed:", finErr.message);
-      }, (e: unknown) => console.warn("order finalize failed:", e));
 
     // Store items + user data + a session-bound token so the confirmation page can
     // verify this browser actually completed *this* order (defeats forged ?order=… URLs).

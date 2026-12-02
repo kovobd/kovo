@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { failed } from "@/lib/dbError";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -84,7 +85,8 @@ const WhyChooseUsEditor = () => {
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from("why_choose_us_cards").delete().eq("id", id);
+    const { error } = await supabase.from("why_choose_us_cards").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     bumpStorefrontVersion();
     toast({ title: "Card deleted" });
     fetch();

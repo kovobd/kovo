@@ -158,7 +158,7 @@ export function useAdminNotifications() {
         !type || n.type === type ? { ...n, admin_seen: true, seen_at: new Date().toISOString() } : n,
       ),
     );
-    await supabase.rpc("mark_admin_notifications_seen", { _type: type ?? null });
+    const { error } = await supabase.rpc("mark_admin_notifications_seen", { _type: type ?? null });
   };
 
   return {

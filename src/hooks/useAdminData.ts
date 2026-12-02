@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { attachImagesToProducts } from "@/lib/productMedia";
 import { bumpStorefrontVersion } from "@/lib/storefrontCache";
@@ -106,7 +107,8 @@ export function useToggleProductField() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, field, value }: { id: string; field: string; value: boolean }) => {
-      await supabase.from("products").update({ [field]: value } as any).eq("id", id);
+      const { error } = await supabase.from("products").update({ [field]: value } as any).eq("id", id);
+      if (error) throw error;
     },
     onMutate: async ({ id, field, value }) => {
       await qc.cancelQueries({ queryKey: adminKeys.products });
@@ -116,7 +118,10 @@ export function useToggleProductField() {
       );
       return { prev };
     },
-    onError: (_, __, ctx) => ctx?.prev && qc.setQueryData(adminKeys.products, ctx.prev),
+    onError: (err, __, ctx) => {
+      if (ctx?.prev) qc.setQueryData(adminKeys.products, ctx.prev);
+      failed(err);
+    },
     onSuccess: () => { bumpStorefrontVersion(); },
   });
 }

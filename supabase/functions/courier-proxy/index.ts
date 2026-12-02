@@ -262,6 +262,9 @@ Deno.serve(async (req) => {
       return json({ success: false, message: "Unknown courier type" });
     }
 
+    // Cash to collect at the door: nothing if the order is already paid.
+    const cashToCollect = (o: any) => (o.payment_status === "paid" ? 0 : Number(o.total) || 0);
+
     // ── Send Order ──
     if (action === "send_order") {
       const { order_data } = body;
@@ -346,7 +349,7 @@ Deno.serve(async (req) => {
           item_quantity: order_data.total_quantity || 1,
           item_weight: cfg.default_weight || 0.5,
           item_description: order_data.item_description || "",
-          amount_to_collect: Number(order_data.total) || 0,
+          amount_to_collect: cashToCollect(order_data),
         };
 
         console.log("Pathao order payload:", JSON.stringify(payload));
@@ -393,7 +396,7 @@ Deno.serve(async (req) => {
           delivery_area_id: deliveryAreaId,
           customer_address: order_data.full_address,
           merchant_invoice_id: order_data.order_number,
-          cash_collection_amount: String(Number(order_data.total)),
+          cash_collection_amount: String(cashToCollect(order_data)),
           parcel_weight: 500,
           instruction: order_data.notes || "",
           value: String(Number(order_data.total)),

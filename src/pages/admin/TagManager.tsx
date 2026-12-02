@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { adminKeys, useAdminTags } from "@/hooks/useAdminData";
@@ -72,8 +73,9 @@ const TagManager = () => {
       return;
     }
     if (!confirm(`Delete "${tag.name}"?`)) return;
+    const { error } = await supabase.from("tags").delete().eq("id", tag.id);
+    if (failed(error, "Delete failed")) return;
     qc.setQueryData(adminKeys.tags, (old: any) => old ? { ...old, tags: old.tags.filter((t: any) => t.id !== tag.id) } : old);
-    await supabase.from("tags").delete().eq("id", tag.id);
     bumpStorefrontVersion();
     qc.invalidateQueries({ queryKey: adminKeys.tags });
   };

@@ -12,5 +12,7 @@
 
 # Orders
 
-- The storefront places an order by inserting it, then calling `finalize_storefront_order(order id)`, which applies stock, coupon usage and the customer record from the stored order. Never call `decrement_*_stock`, `increment_coupon_usage` or `upsert_checkout_customer` from storefront code: they are admin/staff only.
-- The database checks orders placed from the shop (`orders_check_storefront_order` trigger): `subtotal` must equal the sum of `price × quantity` of non-gift items, and `total` must equal `subtotal − discount_amount + shipping_cost` (not below 0). Keep checkout's totals computed that way.
+- Inserting the order is all a caller does. Database triggers take the stock, count the coupon and update the customer in the same transaction, for the shop, POS and admin alike; changing an order's items or status moves stock to match. Never change stock, coupon use or customer totals from the browser for an order. Undo a POS sale with `undo_pos_sale(order id)`.
+- Shop orders are recomputed on insert (`orders_check_storefront_order`): prices, offers, gifts, coupon and delivery charge. It mirrors `src/lib/productOffers.ts`, `src/lib/offers.ts`, `src/lib/cartPrices.ts` and `src/lib/checkoutTotals.ts`; change both sides together.
+- Supabase returns errors instead of throwing: check `error` after every write (`failed()` in `src/lib/dbError.ts`).
+- A new page path must also be added to `PAGE_PATHS` in `worker/index.ts`, or it answers 404.

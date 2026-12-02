@@ -312,7 +312,8 @@ const FloatingIconsManager = ({ hideTitle }: { hideTitle?: boolean }) => {
       // Delete removed icons
       for (const b of baselineIcons.current) {
         if (!currentIds.has(b.id) && !b.id.startsWith("new-")) {
-          await supabase.from("floating_icons").delete().eq("id", b.id);
+          const { error } = await supabase.from("floating_icons").delete().eq("id", b.id);
+          if (error) throw error;
         }
       }
       const updated: FloatingIcon[] = [];
@@ -355,7 +356,7 @@ const FloatingIconsManager = ({ hideTitle }: { hideTitle?: boolean }) => {
     if (!settings) return;
     setSavingSettings(true);
     try {
-      await supabase.from("floating_icons_settings").upsert({
+      const { error } = await supabase.from("floating_icons_settings").upsert({
         id: "default",
         enabled: settings.enabled,
         radar_animation: settings.animation_style === "radar",
@@ -364,6 +365,7 @@ const FloatingIconsManager = ({ hideTitle }: { hideTitle?: boolean }) => {
         animation_intensity: settings.animation_intensity,
         updated_at: new Date().toISOString(),
       } as any);
+      if (error) throw error;
       settingsDirty.rebase(settings);
       bumpStorefrontVersion();
       toast({ title: "Widget settings saved" });

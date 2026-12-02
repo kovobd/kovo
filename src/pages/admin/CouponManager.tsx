@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fromLocalInput, toLocalInput } from "@/lib/localDateTime";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAdminCoupons, adminKeys } from "@/hooks/useAdminData";
@@ -89,7 +90,7 @@ const CouponManager = () => {
       discount_value: form.discount_value,
       min_order_amount: form.min_order_amount || 0,
       max_uses: form.max_uses ? parseInt(form.max_uses) : null,
-      expires_at: form.expires_at || null,
+      expires_at: fromLocalInput(form.expires_at),
     };
 
     let error;
@@ -118,7 +119,7 @@ const CouponManager = () => {
 
   const startEdit = (c: Coupon) => {
     setEditId(c.id);
-    const expiresLocal = c.expires_at ? c.expires_at.slice(0, 16) : "";
+    const expiresLocal = toLocalInput(c.expires_at);
     setOriginalExpiresAt(expiresLocal);
     setForm({
       code: c.code,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { failed } from "@/lib/dbError";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -113,7 +114,8 @@ const InquiriesManager = () => {
   const loading = tab === "inquiries" ? inqQuery.isLoading : subQuery.isLoading;
 
   const markRead = async (id: string) => {
-    await supabase.from("contact_submissions").update({ read: true }).eq("id", id);
+    const { error } = await supabase.from("contact_submissions").update({ read: true }).eq("id", id);
+    if (failed(error, "Could not save")) return;
     qc.setQueryData(inquiriesKey, (old: any) => {
       if (!old) return old;
       return {
@@ -129,7 +131,8 @@ const InquiriesManager = () => {
 
   const deleteSubmission = async (id: string) => {
     if (!confirm("Delete this inquiry?")) return;
-    await supabase.from("contact_submissions").delete().eq("id", id);
+    const { error } = await supabase.from("contact_submissions").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     qc.setQueryData(inquiriesKey, (old: any) => {
       if (!old) return old;
       return {
@@ -147,7 +150,8 @@ const InquiriesManager = () => {
 
   const deleteSubscriber = async (id: string) => {
     if (!confirm("Remove this subscriber?")) return;
-    await supabase.from("newsletter_subscribers").delete().eq("id", id);
+    const { error } = await supabase.from("newsletter_subscribers").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     qc.setQueryData(subscribersKey, (old: any) => {
       if (!old) return old;
       return {

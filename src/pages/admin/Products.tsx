@@ -1,4 +1,5 @@
 import React, { useEffect, useState, lazy, Suspense } from "react";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAdminProducts, useDeleteProduct, useToggleProductField, adminKeys } from "@/hooks/useAdminData";
@@ -255,7 +256,8 @@ const Products = () => {
       return orderedIds.map((id, i) => ({ ...(map.get(id) as any), sort_order: i }));
     });
     // ONE write instead of N — see public.bulk_update_sort_order().
-    await supabase.rpc("bulk_update_sort_order" as any, { _table: "products", _ids: orderedIds });
+    const { error } = await supabase.rpc("bulk_update_sort_order" as any, { _table: "products", _ids: orderedIds });
+    failed(error, "Could not save the order");
     qc.invalidateQueries({ queryKey: adminKeys.products });
   };
   const handleDrop = (targetId: string) => {
@@ -296,24 +298,32 @@ const Products = () => {
     });
   }, []);
 
+  // Stock as loaded: saving writes stock only where it was edited here, so an
+  // order placed while the editor is open is not undone.
+  const loadedStock = React.useRef<Record<string, number>>({});
+
   const startEdit = async (product: ProductRow) => {
-    setEditing(product);
-    setIsNew(false);
-    setReviews([]);
-    setReviewsLoaded(false);
     // Critical data only — reviews are deferred until the Content tab is opened.
-    const [tabsRes, faqsRes, variantsRes, mediaRes, tagsRes, detailsRes] = await Promise.all([
+    const [tabsRes, faqsRes, variantsRes, mediaRes, tagsRes, detailsRes, stockRes] = await Promise.all([
       supabase.from("product_tabs").select("id,product_id,title,content,display_style,sort_order").eq("product_id", product.id).order("sort_order"),
       supabase.from("product_faqs").select("id,product_id,question,answer,sort_order").eq("product_id", product.id).order("sort_order"),
       supabase.from("product_variants").select("id,product_id,option_values,price,sale_price,stock,sku,active,sort_order,image_url,reminder_days,reminder_notes").eq("product_id", product.id).order("sort_order"),
       supabase.from("product_media").select("image_url, sort_order").eq("product_id", product.id).is("variant_id", null).order("sort_order"),
       supabase.from("product_tags").select("tag_id").eq("product_id", product.id),
       supabase.from("product_details").select("id,label,value,sort_order").eq("product_id", product.id).order("sort_order"),
+      supabase.from("products").select("stock").eq("id", product.id).single(),
     ]);
+    // Never open a half-loaded product: saving it would delete what is missing.
+    const loadError = [tabsRes, faqsRes, variantsRes, mediaRes, tagsRes, detailsRes, stockRes].find((r) => r.error)?.error;
+    if (failed(loadError, "Could not load this product")) return;
+    const stockNow = Number((stockRes.data as any)?.stock ?? 0);
+    setIsNew(false);
+    setReviews([]);
+    setReviewsLoaded(false);
     setTabs((tabsRes.data ?? []) as TabRow[]);
     setFaqs((faqsRes.data ?? []) as FaqRow[]);
     const images = (mediaRes.data ?? []).map((m: any) => m.image_url);
-    setEditing({ ...product, images });
+    setEditing({ ...product, stock: stockNow, images });
     setSelectedTagIds(((tagsRes.data ?? []) as any[]).map((t) => t.tag_id));
     const rows = (variantsRes.data ?? []).map((r: any) => ({
       id: r.id,
@@ -330,6 +340,7 @@ const Products = () => {
       reminder_notes: r.reminder_notes ?? null,
     }));
 
+    loadedStock.current = Object.fromEntries([[product.id, stockNow], ...rows.map((r) => [r.id, r.stock])]);
     setVariantRows(rows);
     setOriginalVariantIds(rows.map((r) => r.id!).filter(Boolean));
     // Prefer persisted option_groups; fall back to deriving from variants for legacy products
@@ -421,7 +432,7 @@ const Products = () => {
       compare_price: comparePrice,
       status: editing.status ?? "draft",
       is_new_arrival: !!editing.is_new_arrival,
-      stock: Number(editing.stock) || 0,
+      ...(isNew || (Number(editing.stock) || 0) !== loadedStock.current[editing.id] ? { stock: Number(editing.stock) || 0 } : {}),
       featured: !!editing.featured,
       best_seller: !!editing.best_seller,
       short_description: editing.short_description,
@@ -498,7 +509,7 @@ const Products = () => {
               option_values: r.option_values,
               price: r.price,
               sale_price: r.sale_price,
-              stock: r.stock,
+              ...(r.stock !== loadedStock.current[r.id!] ? { stock: r.stock } : {}),
               sku: r.sku,
               active: r.active,
               sort_order: r.sort_order,
@@ -615,6 +626,7 @@ const Products = () => {
       qc.invalidateQueries({ queryKey: adminKeys.products });
       bumpStorefrontVersion();
 
+      loadedStock.current = Object.fromEntries([[productId, Number(editing.stock) || 0], ...variantRows.filter((r) => r.id).map((r) => [r.id, r.stock])]);
       // Stay on the editor. If we just created a new product, switch into
       // edit mode for it so subsequent saves update instead of insert.
       if (isNew) {
@@ -1145,7 +1157,8 @@ const Products = () => {
                         <p className="text-[12px] text-muted-foreground mt-0.5">{r.review}</p>
                       </div>
                       <Button variant="ghost" size="sm" onClick={async () => {
-                        await supabase.from("reviews").delete().eq("id", r.id);
+                        const { error } = await supabase.from("reviews").delete().eq("id", r.id);
+                        if (failed(error, "Delete failed")) return;
                         setReviews(reviews.filter((x) => x.id !== r.id));
                       }} className="text-muted-foreground/30 hover:text-destructive h-7 w-7 p-0"><Trash2 size={12} /></Button>
                     </div>

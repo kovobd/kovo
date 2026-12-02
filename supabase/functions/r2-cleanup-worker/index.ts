@@ -144,8 +144,10 @@ Deno.serve(async (req) => {
     }
     try {
       // Skip if another row still references this asset (shared media).
-      const { data: stillUsed } = await admin.rpc("r2_ref_in_use", { _ref: row.ref });
-      if (stillUsed === true) {
+      const { data: stillUsed, error: usedErr } = await admin.rpc("r2_ref_in_use", { _ref: row.ref });
+      // Not a clear "no": keep the photo and try again later.
+      if (usedErr || typeof stillUsed !== "boolean") throw new Error(`usage check failed: ${usedErr?.message ?? "no answer"}`);
+      if (stillUsed) {
         processedIds.push(row.id);
         continue;
       }

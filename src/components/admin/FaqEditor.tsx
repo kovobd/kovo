@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,7 +50,8 @@ const FaqEditor = () => {
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from("home_faqs").delete().eq("id", id);
+    const { error } = await supabase.from("home_faqs").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     bumpStorefrontVersion();
     toast({ title: "FAQ deleted" });
     load();

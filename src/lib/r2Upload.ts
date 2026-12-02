@@ -8,6 +8,7 @@
  * preventing legacy Supabase Storage URLs from ever being persisted.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { stripPhotoMetadata } from "@/lib/stripPhotoMetadata";
 import { isR2Ref } from "@/lib/cdnImage";
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
@@ -248,8 +249,9 @@ async function makeVariants(blob: Blob, mime: string): Promise<Variant[] | null>
  * Returns an `r2:...` (variant) or `r2o:...` (SVG / passthrough) reference.
  * Throws if the response is not a valid R2 ref.
  */
-export async function uploadToR2(blob: Blob, opts: R2UploadOptions): Promise<string> {
-  const mime = (opts.mime || blob.type || "image/jpeg").toLowerCase();
+export async function uploadToR2(file: Blob, opts: R2UploadOptions): Promise<string> {
+  const mime = (opts.mime || file.type || "image/jpeg").toLowerCase();
+  const blob = await stripPhotoMetadata(file, mime);
   const timeoutMs = estimateUploadTimeoutMs(blob.size);
   // Phase weights: read 25%, upload 60%, server processing 15% (eased 85→99 until response)
   const report = (phase: "read" | "upload" | "processing" | "done", localPct: number) => {

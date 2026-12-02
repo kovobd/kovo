@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { failed } from "@/lib/dbError";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +61,8 @@ const TestimonialsEditor = () => {
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from("testimonials").delete().eq("id", id);
+    const { error } = await supabase.from("testimonials").delete().eq("id", id);
+    if (failed(error, "Delete failed")) return;
     bumpStorefrontVersion();
     toast({ title: "Testimonial deleted" });
     load();
