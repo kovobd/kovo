@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { XIcon } from "@/components/ui/icons";
 import { useLayoutData } from "./LayoutDataProvider";
 import { useBrowserValue } from "@/lib/hydration";
@@ -64,6 +65,10 @@ const AnnouncementBar = () => {
         {a.text}
       </span>
     );
+    // An on-site link moves inside the app; a plain <a> would reload the whole page.
+    if (a.link && a.link.startsWith("/") && !a.link.startsWith("//")) {
+      return <Link key={`${a.id}-${i}`} to={a.link} className="hover:opacity-90 transition-opacity">{inner}</Link>;
+    }
     return a.link
       ? <a key={`${a.id}-${i}`} href={a.link} className="hover:opacity-90 transition-opacity">{inner}</a>
       : <span key={`${a.id}-${i}`}>{inner}</span>;
