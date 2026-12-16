@@ -812,7 +812,7 @@ export default {
       const missing = await isMissingPage(env, ctx, url);
       try {
         if (!missing && request.method === "GET" && routeData(url.pathname).length > 1) {
-          return await serveStorefrontHtml(request, env, ctx, url);
+          return selfCanonical(await serveStorefrontHtml(request, env, ctx, url), url);
         }
       } catch {
         /* fall through to the plain shell */
@@ -820,7 +820,8 @@ export default {
       const shell = await fetchShell(env, request, url);
       const headers = new Headers(shell.headers);
       headers.set("Cache-Control", "no-cache");
-      return new Response(request.method === "HEAD" ? null : shell.body, { status: missing ? 404 : 200, headers });
+      const page = new Response(request.method === "HEAD" ? null : shell.body, { status: missing ? 404 : 200, headers });
+      return missing ? page : selfCanonical(page, url);
     }
 
     // Missing static file: a real 404 from the asset store. Never cached: the
@@ -833,3 +834,20 @@ export default {
     return new Response(asset.body, { status: 404, headers: missingHeaders });
   },
 };
+
+/**
+ * The shell's canonical and og:url name the home page. On any other page with
+ * no meta of its own (about, contact, reviews, policies, track-order) that told
+ * Google every page was a copy of the home page; point them at the page itself.
+ */
+function selfCanonical(res: Response, url: URL): Response {
+  if (url.pathname === "/" || !res.body || !(res.headers.get("Content-Type") || "").includes("text/html")) return res;
+  const self = `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  const fix = (attr: string) => ({
+    element(el: Element) {
+      const v = el.getAttribute(attr) || "";
+      if (v === "/" || v.replace(/^https?:\/\/[^/]+/, "") === "/") el.setAttribute(attr, self);
+    },
+  });
+  return new HTMLRewriter().on('link[rel="canonical"]', fix("href")).on('meta[property="og:url"]', fix("content")).transform(res);
+}
