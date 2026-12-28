@@ -38,6 +38,7 @@ import type { CartItem } from "@/data/cartStore";
 import { cn } from "@/lib/utils";
 import { resolveImageSrc } from "@/lib/cdnImage";
 import BdCourierCard from "@/components/admin/BdCourierCard";
+import EcomDriveOrderPanel from "@/components/admin/EcomDriveOrderPanel";
 import OrderForm from "./components/OrderForm";
 import { SearchableSelect } from "@/components/admin/SearchableSelect";
 import { loadPathaoCities, loadPathaoZones, loadPathaoAreas } from "@/lib/pathaoLocations";
@@ -183,6 +184,8 @@ const Orders = () => {
   const courierConnected = !!activeCourier;
   const courierSupportsBulk = activeCourier?.slug === "steadfast";
   const courierSupportsLocationOverride = activeCourier?.slug === "pathao";
+  // EcomDrive sends from its own panel in the Courier card, not from the send dialog.
+  const usesEcomDrive = activeCourier?.slug === "ecomdrive";
 
   const pushPendingToCourier = async () => {
     if (!activeCourier) {
@@ -255,6 +258,7 @@ const Orders = () => {
       const isConnected = (p: any) => {
         const cfg = p?.config || {};
         if (p?.slug === "steadfast") return cfg.connected === true && !!cfg.api_key && !!cfg.secret_key;
+        if (p?.slug === "ecomdrive") return cfg.connected === true;
         if (p?.slug === "pathao") return !!(cfg.client_id && cfg.client_secret && cfg.username && cfg.password);
         if (p?.slug === "redx") return !!cfg.api_token;
         return !!cfg.api_token;
@@ -742,7 +746,7 @@ const Orders = () => {
             <ChevronLeft size={14} /> Orders
           </Button>
           <div className="flex gap-1.5 sm:gap-2 flex-wrap">
-            {courierConnected && (
+            {courierConnected && !usesEcomDrive && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1003,7 +1007,17 @@ const Orders = () => {
                 )}
                 {selected.courier_last_error && <p className="text-[11.5px] text-destructive bg-destructive/10 rounded-[4px] px-2.5 py-1.5">{selected.courier_last_error}</p>}
               </div>
-              {courierConnected ? (
+              {usesEcomDrive ? (
+                <EcomDriveOrderPanel
+                  key={selected.id}
+                  orderId={selected.id}
+                  onChanged={(patch) => {
+                    setSelected((prev: any) => (prev?.id === selected.id ? { ...prev, ...patch } : prev));
+                    patchOrderInCache(selected.id, patch);
+                    qc.invalidateQueries({ queryKey: adminKeys.orders });
+                  }}
+                />
+              ) : courierConnected ? (
                 <Button
                   size="sm"
                   variant="outline"

@@ -141,19 +141,19 @@ function buildOrderPayload(order: any, settings: Settings, productLookup: Record
       sku: i.sku || i.product_sku || product.sku || productId || "ITEM",
       name: i.name || product.name || undefined,
       quantity: Number(i.quantity ?? 1),
-      price: i.price != null ? Number(i.price) : undefined,
+      price: i.is_free_gift ? 0 : i.price != null ? Number(i.price) : undefined,
     };
   }).filter((p) => p.sku && p.quantity > 0);
 
   const ship = order.shipping_address || {};
   const addressParts = [ship.line1, ship.address, ship.full_address, ship.area, ship.delivery_zone, ship.landmark, ship.thana, ship.district, ship.city]
-    .filter(Boolean).join(", ");
+    .filter(Boolean).join(", ") || order.customer_address;
 
   return {
     customer: {
       name: (order.customer_name || "Customer").slice(0, 100),
-      phone: String(order.customer_phone || "").replace(/\D/g, "").slice(-11) || "01700000000",
-      address: (addressParts || ship.full_address || "Address not provided").slice(0, 500),
+      phone: String(order.customer_phone || "").replace(/\D/g, "").slice(-11),
+      address: String(addressParts || "").slice(0, 500),
       district: ship.district || ship.city || undefined,
       thana: ship.thana || ship.area || undefined,
       email: order.customer_email || undefined,
@@ -217,11 +217,24 @@ async function pushOrder(orderId: string, opts: { force?: boolean; courierMethod
     return { success: true, alreadyPushed: true, data: order.ecomdrive_response };
   }
 
+  // The payload always says advance: 0, so the rider would collect the full amount again.
+  // Same rule as steadfast-proxy: only an unpaid cash-on-delivery order has money to collect.
+  if (order.payment_method !== "cod" || order.payment_status === "paid") {
+    throw new Error("Only unpaid cash on delivery orders can be sent. Book this one in EcomDrive directly so the customer is not charged again.");
+  }
+  if (String(order.customer_phone || "").replace(/\D/g, "").length < 11) throw new Error("Invalid customer phone number");
+
   const methodId = opts.courierMethodId || order.ecomdrive_courier_method_id || settings.default_courier_method_id || (await resolveDefaultCourierMethod(settings));
   if (!methodId) throw new Error("No EcomDrive courier method available. Check delivery methods in EcomDrive settings.");
 
   const productLookup = await getProductLookup(Array.isArray(order.items) ? order.items : []);
   const payload = buildOrderPayload(order, settings, productLookup, methodId, opts.courierCharge);
+  if (!payload.customer.address) throw new Error("This order has no delivery address");
+  // EcomDrive works out the cash to collect from these numbers, so they must add up to the order total.
+  const toCollect = payload.products.reduce((sum, p) => sum + (p.price ?? 0) * p.quantity, 0) + payload.delivery.charge - payload.discount;
+  if (!(Math.abs(toCollect - Number(order.total)) <= 1)) {
+    throw new Error(`Order total is ${order.total} but its items, delivery and discount add up to ${toCollect}. Correct the order before sending it.`);
+  }
   (payload as any).employeeEmail = await getEmployeeEmail(order);
   const retryAttempt = (order.ecomdrive_retry_count ?? 0);
   const idempotencyKey = `order-${orderId}-${retryAttempt}`;
@@ -350,8 +363,11 @@ async function syncDeliveryMethods() {
       await admin.from("ecomdrive_courier_methods").upsert(rows, { onConflict: "method_id" });
     }
   }
+  if (!Array.isArray(list) || !list.length) {
+    return { success: false, error: "The key works, but EcomDrive returned no delivery methods. Add a courier in EcomDrive, then connect again." };
+  }
   await admin.from("ecomdrive_settings").update({ last_sync_at: new Date().toISOString(), last_error: null }).eq("id", "default");
-  return { success: true, count: list?.length ?? 0 };
+  return { success: true, count: list.length };
 }
 
 async function testConnection() {

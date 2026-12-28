@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Save, Truck, ExternalLink, Send, Eye, EyeOff, Plus, ChevronDown } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui";
 import Section from "@/components/admin/ui/Section";
+import EcomDriveSettings from "@/components/admin/EcomDriveSettings";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +49,15 @@ const DEFAULT_PARTNERS: Omit<DeliveryPartner, "id">[] = [
     api_token: "",
     store_id: "",
     config: { delivery_type: 0, connected: false, api_base_url: "https://portal.packzy.com/api/v1" },
+  },
+  {
+    name: "EcomDrive",
+    slug: "ecomdrive",
+    enabled: false,
+    api_base_url: "https://app.ecomdrivebd.com/api/external",
+    api_token: "",
+    store_id: "",
+    config: { connected: false },
   },
 ];
 
@@ -130,7 +140,7 @@ const DeliveryPartners = ({ hideTitle }: { hideTitle?: boolean }) => {
   };
 
   const isConnected = (p: DeliveryPartner) => {
-    if (p.slug === "steadfast") return !!p.config?.connected;
+    if (p.slug === "steadfast" || p.slug === "ecomdrive") return !!p.config?.connected;
     if (p.slug === "pathao") {
       const c = p.config || {};
       return !!(c.client_id && c.client_secret && c.username && c.password);
@@ -464,7 +474,13 @@ const DeliveryPartners = ({ hideTitle }: { hideTitle?: boolean }) => {
                   </div>
                 </div>
 
-                {isOpen && (
+                {isOpen && partner.slug === "ecomdrive" && (
+                  <div className="px-3 sm:px-5 pb-4 pt-3 border-t border-border">
+                    <EcomDriveSettings partner={partner} onSaved={fetchPartners} />
+                  </div>
+                )}
+
+                {isOpen && partner.slug !== "ecomdrive" && (
                   <div className="px-3 sm:px-5 pb-4 pt-1 space-y-3 border-t border-border">
                     {isSteadfast && (
                       <div className={cn(

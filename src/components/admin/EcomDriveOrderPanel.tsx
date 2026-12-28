@@ -1,15 +1,29 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { callEcomDrive } from "@/hooks/useEcomDrive";
 import { Loader2, Send, RotateCcw, RefreshCw, Truck } from "lucide-react";
 
 interface Props {
-  order: any;
-  onChanged?: () => void;
+  orderId: string;
+  onChanged?: (patch: { order_status: string; tracking_number: string | null }) => void;
 }
 
-const EcomDriveOrderPanel = ({ order, onChanged }: Props) => {
+// The orders list does not carry these columns, so the panel loads them for the open order.
+const COLS = "id,order_status,tracking_number,ecomdrive_status,ecomdrive_error,ecomdrive_retry_count,ecomdrive_invoice_number,ecomdrive_courier_name,ecomdrive_tracking_id,ecomdrive_rider_name,ecomdrive_rider_phone,ecomdrive_pushed_at,ecomdrive_last_status_sync";
+
+const EcomDriveOrderPanel = ({ orderId, onChanged }: Props) => {
+  const { data, error, refetch } = useQuery({
+    queryKey: ["admin", "ecomdrive-order", orderId],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)("orders").select(COLS).eq("id", orderId).single();
+      if (error) throw new Error(error.message);
+      return data as any;
+    },
+  });
+  const order = data ?? { id: orderId };
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -23,16 +37,20 @@ const EcomDriveOrderPanel = ({ order, onChanged }: Props) => {
       const res = await fn();
       if (res?.success === false) throw new Error(res.error || "Failed");
       toast({ title: `${label} succeeded` });
-      onChanged?.();
     } catch (e: any) {
       toast({ title: `${label} failed`, description: e?.message || String(e), variant: "destructive" });
     } finally {
+      const { data: fresh } = await refetch();
+      if (fresh) onChanged?.({ order_status: fresh.order_status, tracking_number: fresh.tracking_number });
       setBusy(null);
     }
   };
 
+  if (error) return <p className="text-[11.5px] text-destructive mt-3">{error.message}</p>;
+  if (!data) return <p className="text-[11.5px] text-muted-foreground mt-3">Loading courier status…</p>;
+
   return (
-    <div className="rounded-xl border border-border/40 bg-background p-3 space-y-3">
+    <div className="mt-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Courier</div>
         <span
@@ -65,7 +83,7 @@ const EcomDriveOrderPanel = ({ order, onChanged }: Props) => {
       )}
 
       <div className="flex flex-wrap gap-2">
-        {!pushed && (
+        {!pushed && !failed && (
           <Button size="sm" onClick={() => run("Send", () => callEcomDrive("push_order", { orderId: order.id }), "push")} disabled={!!busy}>
             {busy === "push" ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Send className="h-3 w-3 mr-1" />}
             Send to courier
