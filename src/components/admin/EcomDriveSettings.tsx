@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { callEcomDrive } from "@/hooks/useEcomDrive";
 import { ExternalLink, Send } from "lucide-react";
@@ -11,7 +12,7 @@ interface Props {
   onSaved: () => void;
 }
 
-type Method = { method_id: string; name: string; courier: string; requires_location_data: boolean };
+type Method = { method_id: string; name: string; courier: string };
 
 // ecomdrive_settings is not in the generated types.
 const table = (name: string) => (supabase.from as any)(name);
@@ -27,14 +28,15 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
   const [apiKey, setApiKey] = useState("");
   const [methodId, setMethodId] = useState("");
   const [methods, setMethods] = useState<Method[]>([]);
+  const [autoPush, setAutoPush] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const connected = partner.config?.connected === true;
 
   const load = async () => {
     const [settings, list] = await Promise.all([
-      table("ecomdrive_settings").select("business_id, default_courier_method_id").eq("id", "default").maybeSingle(),
-      table("ecomdrive_courier_methods").select("method_id, name, courier, requires_location_data").eq("enabled", true).order("sort_order"),
+      table("ecomdrive_settings").select("business_id, default_courier_method_id, auto_push").eq("id", "default").maybeSingle(),
+      table("ecomdrive_courier_methods").select("method_id, name, courier").eq("enabled", true).order("sort_order"),
     ]);
     if (settings.error || list.error) {
       setResult({ ok: false, message: (settings.error || list.error).message });
@@ -42,6 +44,7 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
     }
     setBusinessId(settings.data?.business_id ?? "");
     setMethodId(settings.data?.default_courier_method_id ?? "");
+    setAutoPush(!!settings.data?.auto_push);
     setMethods(list.data ?? []);
   };
 
@@ -85,7 +88,7 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
       await setPartner(true, null);
       setApiKey("");
       await load();
-      setResult({ ok: true, message: "Connected. Choose the default delivery method below." });
+      setResult({ ok: true, message: "Connected." });
       toast({ title: "EcomDrive connected" });
     } catch (e: any) {
       setResult({ ok: false, message: e?.message || "Connection failed" });
@@ -107,6 +110,16 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
     }
   };
 
+  const toggleAutoPush = async (value: boolean) => {
+    setAutoPush(value);
+    try {
+      await saveSettings({ auto_push: value });
+    } catch (e: any) {
+      setAutoPush(!value);
+      toast({ title: "Save failed", description: e?.message, variant: "destructive" });
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -124,15 +137,23 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
         <label className="block space-y-1 text-[11px] font-medium text-muted-foreground">
           Default delivery method
           <select value={methodId} onChange={(e) => chooseMethod(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground">
-            <option value="">First available</option>
+            <option value="">Choose in EcomDrive</option>
             {methods.map((m) => (
               <option key={m.method_id} value={m.method_id}>
-                {m.name} ({m.courier}){m.requires_location_data ? " - needs city/zone, may be rejected" : ""}
+                {m.name} ({m.courier})
               </option>
             ))}
           </select>
         </label>
       )}
+
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <span className="block font-medium text-foreground">Send new orders automatically</span>
+          Within 5 minutes they appear in EcomDrive&apos;s Web Order List for you to approve. Online payments are sent once marked as paid.
+        </p>
+        <Switch checked={autoPush} onCheckedChange={toggleAutoPush} aria-label="Send new orders to EcomDrive automatically" />
+      </div>
 
       {result && (
         <div role="status" className={`text-[11px] rounded-lg px-3 py-2 ${result.ok ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-destructive/10 text-destructive"}`}>
@@ -144,8 +165,8 @@ const EcomDriveSettings = ({ partner, onSaved }: Props) => {
         <Button size="sm" className="gap-1.5 h-10 sm:h-9" onClick={connect} disabled={busy}>
           <Send size={13} /> {busy ? "Checking..." : "Connect / Save"}
         </Button>
-        <a href="https://app.ecomdrivebd.com" target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 sm:ml-auto">
-          <ExternalLink size={12} /> EcomDrive dashboard
+        <a href="https://grow.ecomdrivebd.com/setting/integrations?tab=external-api" target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 sm:ml-auto">
+          <ExternalLink size={12} /> Get the API key in EcomDrive
         </a>
       </div>
     </div>

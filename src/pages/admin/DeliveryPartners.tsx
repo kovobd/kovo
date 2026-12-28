@@ -54,7 +54,7 @@ const DEFAULT_PARTNERS: Omit<DeliveryPartner, "id">[] = [
     name: "EcomDrive",
     slug: "ecomdrive",
     enabled: false,
-    api_base_url: "https://app.ecomdrivebd.com/api/external",
+    api_base_url: "https://grow.ecomdrivebd.com/api/external",
     api_token: "",
     store_id: "",
     config: { connected: false },

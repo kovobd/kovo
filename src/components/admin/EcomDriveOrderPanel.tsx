@@ -60,7 +60,7 @@ const EcomDriveOrderPanel = ({ orderId, onChanged }: Props) => {
             "bg-muted text-muted-foreground"
           }`}
         >
-          {pushed ? "Sent to courier" : failed ? "Send failed" : "Not sent"}
+          {pushed ? "In EcomDrive" : failed ? "Send failed" : "Not sent"}
         </span>
       </div>
 
@@ -86,7 +86,7 @@ const EcomDriveOrderPanel = ({ orderId, onChanged }: Props) => {
         {!pushed && !failed && (
           <Button size="sm" onClick={() => run("Send", () => callEcomDrive("push_order", { orderId: order.id }), "push")} disabled={!!busy}>
             {busy === "push" ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Send className="h-3 w-3 mr-1" />}
-            Send to courier
+            Send to EcomDrive
           </Button>
         )}
         {failed && (
